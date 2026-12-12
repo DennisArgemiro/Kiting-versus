@@ -1628,7 +1628,7 @@ body[data-screen="admin-login"] .app-header { display: none; }
 .tag-lvl { font-size: 10px; font-weight: 800; letter-spacing: 0.08em; padding: 4px 10px; border-radius: 999px; background: rgba(59, 130, 246, 0.12); border: 1px solid rgba(59, 130, 246, 0.3); color: #93c5fd; }
 .training-subtitle { color: var(--accent); font-size: 13px; font-weight: 600; margin: -3px 0 0; }
 .training-desc { color: var(--muted); font-size: 12.5px; line-height: 1.55; }
-.levels-grid { gap: 6px; }
+.levels-grid { display: flex; flex-wrap: wrap; gap: 6px; }
 .lvl-box {
   width: 36px; height: 36px; border-radius: 8px;
   border: 1px solid var(--line); background: var(--panel-2);
