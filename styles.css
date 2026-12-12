@@ -2212,7 +2212,7 @@ select.arena-select {
   .app-header .header-actions #open-help { display: none; }
   .nav-hamburger { display: flex; }
 
-  /* ── TREINOS ── */
+  /* ── TREINOS (ui-mobile) ── */
   .section-header { margin-bottom: 12px; gap: 10px; flex-wrap: wrap; }
   .section-header h2 { font-size: 16px; }
   .filter-group {
@@ -2229,7 +2229,7 @@ select.arena-select {
   .training-card {
     background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px;
     padding: 14px; display: flex; flex-direction: column; justify-content: space-between;
-    transition: 0.2s;
+    height: 240px;
   }
   .training-card:hover { border-color: var(--accent-dim); }
   .card-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
@@ -2270,7 +2270,7 @@ select.arena-select {
   .stat-item span { display: block; font-size: 10.5px; color: var(--muted-2); }
   .stat-item strong { font-size: 15px; color: var(--text); }
 
-  /* ── CHAMPION SELECT ── */
+  /* ── CHAMPION SELECT (ui-mobile) ── */
   .champ-select-layout {
     display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px;
     height: calc(100dvh - 76px); min-height: 250px;
@@ -2325,7 +2325,7 @@ select.arena-select {
   }
   .btn-lock-in:hover { filter: brightness(1.1); }
 
-  /* ── ARENA (versus) ── */
+  /* ── ARENA (ui-mobile) ── */
   .arena-wrapper { width: 100%; max-width: 1100px; margin: 0 auto; }
   .arena-mode-switch {
     display: flex; justify-content: center; gap: 8px; margin-bottom: 12px;
@@ -2338,10 +2338,12 @@ select.arena-select {
 
   .versus-stage {
     display: grid; grid-template-columns: 1fr 165px 1fr; gap: 10px; align-items: stretch;
+    height: calc(100dvh - 200px);
   }
   .fighter-card {
     background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px;
     padding: 12px 14px; display: flex; flex-direction: column; justify-content: space-between;
+    height: 100%;
   }
   .fighter-card.player { border-top: 3px solid var(--accent); }
   .fighter-card.enemy { border-top: 3px solid var(--bad); }
