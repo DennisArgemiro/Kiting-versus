@@ -14,7 +14,7 @@ import { createAdmin } from "./admin.js";
 import { gameState } from "./core/GameState.js";
 import { championRegistry, preloadChampions } from "./champions/index.js";
 import { updateHud, updateCameraMode, banner } from "./ui/hud.js";
-import { getToken } from "./api.js";
+import { getToken, SERVER_URL } from "./api.js";
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -1024,6 +1024,16 @@ async function boot() {
     try { importOverrides(JSON.stringify(remoteTuning)); } catch {}
   }
 
+  // Define o src inicial das imagens de campeão (respeita SERVER_URL para game-server remoto)
+  const initialChamp = championByAlias(store.champion());
+  if (initialChamp) {
+    const src = championImageSrc(initialChamp.alias);
+    for (const id of ["prev-art", "player-auth-art", "hud-portrait-img"]) {
+      const el = document.getElementById(id);
+      if (el) el.src = src;
+    }
+  }
+
   syncArena();
   rebuildDrills();
   window.__trainer = app;
@@ -1135,7 +1145,13 @@ function championInitials(name) {
 }
 
 function championImageSrc(alias) {
-  return `./assets/champions/${encodeURIComponent(alias || "")}.png`;
+  const serverUrl = SERVER_URL();
+  const currentOrigin = typeof location !== "undefined" ? location.origin : "";
+  // Quando o game-server está em um domínio diferente do cliente (ex: Vercel
+  // apontando para game-server remoto via .env / ?server= / runtime-config),
+  // as imagens dos campeões precisam vir do game-server, não do cliente estático.
+  const base = serverUrl && serverUrl !== currentOrigin ? serverUrl : "";
+  return `${base}/assets/champions/${encodeURIComponent(alias || "")}.png`;
 }
 
 /** Preenche um avatar (span/div) com a foto do campeão e fallback nas iniciais. */
