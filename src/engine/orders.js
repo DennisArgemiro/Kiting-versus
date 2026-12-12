@@ -39,9 +39,19 @@ export class Controller {
     this.order = { kind: ORDER.MOVE, point: { x, y } };
   }
 
-  attackUnit(unit) {
+  /**
+   * Atacar uma unidade. `chase` é true no PC/LoL (anda até o alcance), mas o
+   * mobile usa `chase: false`: ataca quando o alvo está no alcance e NUNCA
+   * move o campeão sozinho — a distância é controlada pelo joystick.
+   */
+  attackUnit(unit, { chase = true } = {}) {
     if (!unit || !unit.alive) return;
-    this.order = { kind: ORDER.ATTACK, target: unit };
+    this.order = { kind: ORDER.ATTACK, target: unit, chase: chase !== false };
+  }
+
+  /** Target lock mobile: mantém o alvo, sem perseguição automática. */
+  lockTarget(unit) {
+    this.attackUnit(unit, { chase: false });
   }
 
   attackMoveTo(x, y) {
@@ -93,7 +103,15 @@ export class Controller {
         }
         const d = Math.hypot(target.x - player.x, target.y - player.y);
         if (d > player.attackRange * 0.96) {
-          // Not in range: walk towards it.
+          // Fora do alcance. No PC (LoL) o campeão anda sozinho até o alvo;
+          // no mobile (chase: false) a distância é responsabilidade do
+          // joystick — o ataque nunca puxa o personagem.
+          if (this.order.chase === false) {
+            // Parado: encara o alvo. Andando: preserva a direção do joystick
+            // (nada de "andar de costas" por causa do target lock).
+            if (!player.analogMoving) player.faceTowards(target.x, target.y);
+            break;
+          }
           const dir = norm(target.x - player.x, target.y - player.y);
           const before = { x: player.x, y: player.y };
           player.moveDirection(dir.x, dir.y, dt);
@@ -113,8 +131,8 @@ export class Controller {
       case ORDER.ATTACK_MOVE: {
         const p = this.order.point;
         const d = Math.hypot(p.x - player.x, p.y - player.y);
-        // Attack anything reachable on the way.
-        const victim = world.nearest ? world.nearest(player.x, player.y, player.attackRange * 1.5, (u) => u && u.team !== player.team && u.alive) : null;
+        // Attack-move verdadeiro: ataca o primeiro inimigo DENTRO do alcance (não 1.5x).
+        const victim = world.nearest ? world.nearest(player.x, player.y, player.attackRange, (u) => u && u.team !== player.team && u.alive) : null;
         if (victim && victim.alive) {
           player.faceTowards(victim.x, victim.y);
           if (player.canAttack()) {
@@ -139,7 +157,9 @@ export class Controller {
     }
 
     this.lastOrderKind = this.order.kind;
-    player.moving = this.moving;
+    // Analógico mobile move fora do sistema de ordens; preserva o estado de
+    // caminhada para a animação não "deslizar" parado.
+    player.moving = Math.max(this.moving, player.analogMoving ? 1 : 0);
     return result;
   }
 }

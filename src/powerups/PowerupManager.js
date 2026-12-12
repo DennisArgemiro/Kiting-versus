@@ -10,8 +10,19 @@ import { HealPowerup } from "./Heal.js";
 import { AttackSpeedPowerup } from "./AttackSpeed.js";
 import { MoveSpeedPowerup } from "./MoveSpeed.js";
 import { RangePowerup } from "./Range.js";
+import { VampirismPowerup } from "./Vampirism.js";
+import { AttackSpeedNerfPowerup } from "./AttackSpeedNerf.js";
+import { MoveSpeedNerfPowerup } from "./MoveSpeedNerf.js";
 
-const POWERUP_CLASSES = [HealPowerup, AttackSpeedPowerup, MoveSpeedPowerup, RangePowerup];
+const POWERUP_CLASSES = [
+  HealPowerup,
+  AttackSpeedPowerup,
+  MoveSpeedPowerup,
+  RangePowerup,
+  VampirismPowerup,
+  AttackSpeedNerfPowerup,
+  MoveSpeedNerfPowerup,
+];
 
 export class PowerupManager {
   constructor({ arena, rng, world, maxPowerups = 3, spawnInterval = { min: 12, max: 20 } } = {}) {
@@ -71,7 +82,9 @@ export class PowerupManager {
         const d = Math.hypot(unit.x - pu.x, unit.y - pu.y);
         if (d < (unit.radius || 65) + 40) {
           pu.collected = true;
-          pu.apply?.(unit);
+          // Power-ups de nerf afetam o oponente; os demais usam só o coletor.
+          const opponents = units.filter((u) => u && u !== unit && u.team !== unit.team);
+          pu.apply?.(unit, { opponents, world: this.world });
           // Feedback visual de coleta
           if (this.world && typeof this.world.effect === "function") {
             try {

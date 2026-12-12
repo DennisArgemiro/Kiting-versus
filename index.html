@@ -2,93 +2,153 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Kiting Versus Web — Treino de Kiting e Esquiva</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234ea1ff'/%3E%3Ctext x='16' y='22' font-family='Segoe UI,sans-serif' font-size='15' font-weight='700' text-anchor='middle' fill='%2306121f'%3ESG%3C/text%3E%3C/svg%3E" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%233b82f6'/%3E%3Ctext x='16' y='22' font-family='Segoe UI,sans-serif' font-size='15' font-weight='700' text-anchor='middle' fill='%23ffffff'%3ESG%3C/text%3E%3C/svg%3E" />
 <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
 <div id="app">
 
-  <!-- ══════════════════════ MENU ══════════════════════ -->
+  <!-- ══════════════════════ APP SHELL / NAVBAR ══════════════════════ -->
+  <header class="app-header" id="app-header">
+    <div class="brand">
+      <span class="brand-badge">SG</span>
+      <div>
+        <h1 class="brand-title">Kiting Versus <span>Web</span></h1>
+        <p class="brand-sub">Treino de kiting e esquiva no navegador</p>
+      </div>
+    </div>
+
+    <nav class="main-nav" aria-label="Navegação principal">
+      <button class="nav-tab is-active" type="button" data-nav="menu">Treinos</button>
+      <button class="nav-tab" type="button" data-nav="champions">Campeões</button>
+      <button class="nav-tab" type="button" data-nav="arena-setup">Modo Arena</button>
+      <button class="nav-tab" type="button" data-nav="stats">Estatísticas</button>
+    </nav>
+
+    <div class="header-actions">
+      <button class="champ-pill" id="header-champ-pill" type="button" title="Trocar campeão">
+        <span class="champ-pill-avatar" id="header-champ-init">AH</span>
+        <span id="header-champ-name">Ahri</span>
+      </button>
+      <button id="open-login" class="btn btn-ghost btn-sm" type="button">Entrar</button>
+      <button id="open-admin" class="btn btn-ghost btn-sm" type="button">Admin</button>
+      <button id="open-help" class="btn btn-ghost btn-sm" type="button">? Como Jogar</button>
+      <!-- Botões legados mantidos para os bindings existentes; a navegação nova usa as tabs. -->
+      <button id="open-arena" hidden type="button">Arena</button>
+      <button id="open-stats" hidden type="button">Estatísticas</button>
+    </div>
+  </header>
+
+  <!-- ══════════════════════ MENU / TREINOS ══════════════════════ -->
   <section id="screen-menu" class="screen is-active">
-    <header class="topbar">
-      <div class="brand">
-        <span class="brand-mark">SG</span>
+    <div class="page">
+      <div class="section-header">
         <div>
-          <h1>Kiting Versus <em>Web</em></h1>
-          <p class="brand-sub">Treino de kiting e esquiva no navegador</p>
+          <p class="eyebrow">Jogar</p>
+          <h2>Modos de Treino</h2>
+        </div>
+        <div class="filters filter-group" id="drill-filters" role="group" aria-label="Filtrar treinos">
+          <button class="chip filter-btn is-on" data-filter="all" type="button">Todos</button>
+          <button class="chip filter-btn" data-filter="kiting" type="button">Kiting</button>
+          <button class="chip filter-btn" data-filter="dodge" type="button">Esquiva</button>
         </div>
       </div>
-      <div class="topbar-right">
-        <label class="field">
+
+      <div class="menu-body">
+        <div class="menu-main">
+          <div id="drill-list" class="drill-list training-grid"></div>
+        </div>
+
+        <aside class="menu-side">
+          <div class="card champion-card">
+            <h3>Campanha selecionada</h3>
+            <div id="side-champion" class="side-champion"></div>
+            <button id="side-open-champions" class="btn btn-ghost btn-sm side-champion-btn" type="button">Trocar campeão</button>
+          </div>
+
+          <div class="card progress-card">
+            <h3>Progresso</h3>
+            <div id="progress-summary" class="progress-summary"></div>
+          </div>
+
+          <div class="card how-to-card">
+            <h3>Como jogar</h3>
+            <ul class="keys">
+              <li><kbd>Botão dir.</kbd>no chão: andar até o ponto</li>
+              <li><kbd>Botão dir.</kbd>no inimigo: atacar</li>
+              <li><kbd>A</kbd>+ clique: atacar e avançar</li>
+              <li><kbd>S</kbd>parar a ação</li>
+              <li><kbd>Q</kbd><kbd>W</kbd><kbd>E</kbd><kbd>R</kbd> habilidades</li>
+              <li><kbd>Esc</kbd> pausar / continuar</li>
+            </ul>
+            <p class="hint">
+              O anel azul é seu alcance de ataque. O anel vermelho é o alcance
+              inimigo. Acerte na borda e recue antes do projétil inimigo fechar.
+            </p>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════════════ CHAMPION SELECT ══════════════════════ -->
+  <section id="screen-champions" class="screen">
+    <div class="page">
+      <div class="section-header">
+        <div>
+          <p class="eyebrow">Coleção</p>
+          <h2>Selecionar Campeão</h2>
+        </div>
+        <label class="field campaign-field">
           <span>Campanha</span>
           <select id="champion-select"></select>
         </label>
-        <button id="open-arena" class="btn btn-primary" type="button">Arena</button>
-        <button id="open-stats" class="btn btn-ghost" type="button">Estatísticas</button>
-        <button id="open-admin" class="btn btn-ghost" type="button">Admin</button>
       </div>
-    </header>
 
-    <div class="menu-body">
-      <div class="menu-main">
-        <div class="section-head">
-          <h2>Treinos</h2>
-          <div class="filters" id="drill-filters">
-            <button class="chip is-on" data-filter="all" type="button">Todos</button>
-            <button class="chip" data-filter="kiting" type="button">Kiting</button>
-            <button class="chip" data-filter="dodge" type="button">Esquiva</button>
+      <div class="champ-select-layout">
+        <div class="champ-roster-panel">
+          <div class="roster-controls">
+            <input id="champ-search" class="search-input" type="search" placeholder="Buscar campeão..." autocomplete="off" />
+            <span class="roster-count" id="champ-count">—</span>
           </div>
+          <div class="champ-grid" id="champ-grid"></div>
         </div>
-        <div id="drill-list" class="drill-list"></div>
-      </div>
 
-      <aside class="menu-side">
-        <div class="card">
-          <h3>Campanha selecionada</h3>
-          <div id="side-champion" class="side-champion"></div>
-        </div>
-        <div class="card">
-          <h3>Como jogar</h3>
-          <ul class="keys">
-            <li><kbd>Botão dir.</kbd>no chão: andar até o ponto</li>
-            <li><kbd>Botão dir.</kbd>no inimigo: atacar</li>
-            <li><kbd>A</kbd>+ clique: atacar e avançar</li>
-            <li><kbd>S</kbd>parar a ação</li>
-            <li><kbd>Q</kbd><kbd>W</kbd><kbd>E</kbd><kbd>R</kbd> habilidades</li>
-            <li><kbd>Mouse</kbd> mirar</li>
-            <li><kbd>Y</kbd> alternar câmera livre/travada</li>
-            <li><kbd>Espaço</kbd> centralizar a câmera no campeão</li>
-            <li><kbd>Esc</kbd> pausar / continuar</li>
-          </ul>
-          <p class="hint">
-            Movimentação igual ao League: <em>botão direito</em>. Para kitar, clique
-            com o botão direito no inimigo, espere o ataque sair, clique com o
-            botão direito no chão para recuar, e repita.
-          </p>
-          <p class="hint">
-            O anel azul é seu alcance de ataque. O anel vermelho é o alcance
-            inimigo. Você acerta atacando e sobrevive saindo do vermelho —
-            é isso que separa <em>atirar</em> de <em>kitar</em>.
-          </p>
-        </div>
-        <div class="card">
-          <h3>Progresso</h3>
-          <div id="progress-summary" class="progress-summary"></div>
-        </div>
-      </aside>
+        <aside class="champ-preview-panel">
+          <div class="champ-preview-art" id="prev-art-wrap">
+            <img id="prev-art" src="./assets/champions/Ahri.png" alt="Arte do campeão" />
+            <span class="champ-preview-art-fade" aria-hidden="true"></span>
+          </div>
+          <div class="champ-preview-main">
+            <span class="preview-role" id="prev-role">—</span>
+            <h2 class="preview-title" id="prev-name">—</h2>
+            <p class="preview-desc" id="prev-desc">Carregando campeões...</p>
+
+            <div class="skills-row">
+              <div class="skill-box"><span class="skill-key">Q</span><p id="prev-q">—</p></div>
+              <div class="skill-box"><span class="skill-key">W</span><p id="prev-w">—</p></div>
+              <div class="skill-box"><span class="skill-key">E</span><p id="prev-e">—</p></div>
+              <div class="skill-box"><span class="skill-key">R</span><p id="prev-r">—</p></div>
+            </div>
+
+            <div class="preview-stats" id="prev-stats"></div>
+          </div>
+
+          <button id="confirm-champion" class="btn btn-primary btn-lock-in" type="button">CONFIRMAR CAMPEÃO</button>
+        </aside>
+      </div>
     </div>
   </section>
 
   <!-- ══════════════════════ DRILL ══════════════════════ -->
   <section id="screen-drill" class="screen">
-    <!-- Game stage - full screen -->
     <div id="game-stage"></div>
     <div id="drill-banner" class="banner"></div>
   </section>
 
-  <!-- ══════════════════════ RESULTS<!-- ══════════════════════ RESULTS ══════════════════════ -->
+  <!-- ══════════════════════ RESULTS ══════════════════════ -->
   <section id="screen-results" class="screen">
     <div class="results-card">
       <div class="results-head">
@@ -120,54 +180,87 @@
     </div>
   </section>
 
-  <!-- ══════════════════════ ARENA ══════════════════════ -->
+  <!-- ══════════════════════ ARENA SETUP ══════════════════════ -->
   <section id="screen-arena-setup" class="screen">
-    <div class="arena-setup-card">
-      <div class="section-head">
-        <h2>Modo Arena</h2>
+    <div class="page arena-wrapper">
+      <div class="section-header">
+        <div>
+          <p class="eyebrow">Arena</p>
+          <h2>Modo Arena</h2>
+        </div>
         <button id="arena-setup-close" class="btn btn-ghost btn-sm" type="button">← Menu</button>
       </div>
-      <div class="arena-setup-body">
-        <div class="arena-option">
-          <h3>Contra Bot</h3>
-          <p>Pratique contra um oponente controlado por IA com dificuldade ajustável.</p>
-          <div class="field">
-            <span>Dificuldade</span>
-            <select id="arena-bot-difficulty">
-              <option value="easy">Fácil</option>
-              <option value="normal" selected>Normal</option>
-              <option value="hard">Difícil</option>
-              <option value="expert">Expert</option>
-            </select>
+
+      <div class="arena-mode-switch" role="group" aria-label="Modo da arena">
+        <button class="mode-card-btn is-active" id="arena-mode-bot" type="button">Contra Bot (IA)</button>
+        <button class="mode-card-btn" id="arena-mode-pvp" type="button">Jogador vs Jogador (Online)</button>
+      </div>
+
+      <div class="versus-stage">
+        <!-- LADO DO JOGADOR -->
+        <div class="fighter-card player">
+          <div>
+            <div class="fighter-badge">SEU CAMPEÃO</div>
+            <div class="fighter-hero">
+              <div class="fighter-portrait" id="arena-player-init">AH</div>
+              <div>
+                <h3 id="arena-player-name">Ahri</h3>
+                <span class="fighter-sub">Pronto para o combate</span>
+              </div>
+            </div>
+            <div class="field-group">
+              <label for="arena-p1-champion">Campeão</label>
+              <select id="arena-p1-champion" class="arena-select"></select>
+            </div>
           </div>
-          <div class="field">
-            <span>Campeão do Bot</span>
-            <select id="arena-bot-champion"></select>
-          </div>
-          <button id="arena-start-bot" class="btn btn-primary" type="button">Iniciar vs Bot</button>
+          <button id="arena-open-champions" class="btn btn-ghost" type="button">Abrir Champion Select</button>
         </div>
-        <div class="arena-divider">ou</div>
-        <div class="arena-option">
-          <h3>Jogador vs Jogador (Online)</h3>
-          <p>Escolha seu campeão e entre na fila para enfrentar outro jogador online.</p>
-          <div class="field">
-            <span>Seu Campeão</span>
-            <select id="arena-p1-champion"></select>
+
+        <!-- CENTRO: VS E MODIFICADORES -->
+        <div class="versus-center">
+          <div class="vs-emblem">VS</div>
+          <div class="modifiers-box">
+            <label><input type="checkbox" id="arena-powerups-enabled" checked /> <span>Power-ups ativados</span></label>
+            <label><input type="checkbox" id="arena-abilities-enabled" checked /> <span>Habilidades (Q/W/E/R)</span></label>
+            <p class="modifier-note" id="arena-mode-note">Partida contra bot: simulação local.</p>
           </div>
-          <button id="arena-start-online" class="btn btn-primary" type="button">Entrar na Fila Online</button>
-          <div class="field" style="margin-top:12px; font-size:12px; color:var(--muted);">
-            Aguardando outro jogador conectar...
-          </div>
+          <button id="arena-start-bot" class="btn btn-primary btn-lock-in arena-start-btn" type="button">INICIAR VS BOT</button>
+          <button id="arena-start-online" class="btn btn-primary btn-lock-in arena-start-btn" type="button" style="display:none">ENTRAR NA FILA ONLINE</button>
         </div>
-        <div class="arena-options">
-          <label class="checkbox-wrap">
-            <input type="checkbox" id="arena-powerups-enabled" checked>
-            <span>Power-ups ativados</span>
-          </label>
-          <label class="checkbox-wrap">
-            <input type="checkbox" id="arena-abilities-enabled" checked>
-            <span>Habilidades ativadas (Q/W/E/R)</span>
-          </label>
+
+        <!-- LADO DO OPONENTE -->
+        <div class="fighter-card enemy">
+          <div id="enemy-bot-config">
+            <div class="fighter-badge">OPONENTE IA</div>
+            <div class="fighter-hero">
+              <div class="fighter-portrait" id="arena-bot-init">BOT</div>
+              <div>
+                <h3>Bot Treinador</h3>
+                <span class="fighter-sub">Comportamento adaptativo</span>
+              </div>
+            </div>
+            <div class="field-group">
+              <label for="arena-bot-difficulty">Dificuldade</label>
+              <select id="arena-bot-difficulty" class="arena-select">
+                <option value="easy">Fácil</option>
+                <option value="normal" selected>Normal</option>
+                <option value="hard">Difícil</option>
+                <option value="expert">Desafiante</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="arena-bot-champion">Campeão do Bot</label>
+              <select id="arena-bot-champion" class="arena-select"></select>
+            </div>
+          </div>
+
+          <div id="enemy-pvp-config" class="enemy-pvp" style="display:none">
+            <div class="fighter-badge">FILA ONLINE</div>
+            <div class="fighter-portrait">?</div>
+            <h3>Aguardando Oponente</h3>
+            <p>Clique em Entrar na Fila Online para parear com outro jogador. A partida é autoritativa no game-server.</p>
+            <p class="online-requirement">Requer conta no servidor online.</p>
+          </div>
         </div>
       </div>
     </div>
@@ -175,27 +268,23 @@
 
   <!-- ══════════════════════ ARENA GAME ══════════════════════ -->
   <section id="screen-arena" class="screen">
-    <!-- Placar de mortes visível no topo da arena -->
     <div id="arena-kill-score" class="arena-kill-score">
       <span class="score-label">Você</span>
       <span id="arena-score-player" class="score-value">0</span>
       <span class="score-separator">-</span>
       <span id="arena-score-bot" class="score-value">0</span>
-      <span class="score-label">Bot</span>
+      <span id="arena-score-enemy-label" class="score-label">Bot</span>
     </div>
-    <!-- Power-ups ativos do jogador -->
     <div id="arena-active-powerups" class="arena-active-powerups"></div>
-    <!-- Arena exit button - specific to arena screen -->
     <div class="drill-info-overlay" id="arena-info-overlay">
       <button id="arena-exit" class="btn btn-ghost btn-sm" type="button">⏸ Pause</button>
     </div>
 
-    <!-- Game stage - full screen -->
     <div id="arena-game-stage"></div>
     <div id="arena-banner" class="banner"></div>
   </section>
 
-  <!-- ══════════════════════ ARENA RESULTS<!-- ══════════════════════ ARENA RESULTS ══════════════════════ -->
+  <!-- ══════════════════════ ARENA RESULTS ══════════════════════ -->
   <section id="screen-arena-results" class="screen">
     <div class="results-card">
       <div class="results-head">
@@ -218,38 +307,68 @@
 
   <!-- ══════════════════════ STATS ══════════════════════ -->
   <section id="screen-stats" class="screen">
-    <div class="stats-card">
-      <div class="section-head">
-        <h2>Estatísticas</h2>
-        <button id="stats-close" class="btn btn-ghost btn-sm" type="button">Fechar</button>
+    <div class="page">
+      <div class="section-header">
+        <div>
+          <p class="eyebrow">Histórico</p>
+          <h2>Estatísticas</h2>
+        </div>
+        <div class="header-inline">
+          <button id="stats-reset" class="btn btn-danger btn-sm" type="button">Apagar todo o progresso</button>
+          <button id="stats-close" class="btn btn-ghost btn-sm" type="button">← Menu</button>
+        </div>
       </div>
-      <div id="stats-body" class="stats-body"></div>
-      <button id="stats-reset" class="btn btn-danger btn-sm" type="button">Apagar todo o progresso</button>
+      <div class="stats-card">
+        <div id="stats-body" class="stats-body"></div>
+      </div>
     </div>
   </section>
 
   <!-- ══════════════════════ ADMIN LOGIN ══════════════════════ -->
   <section id="screen-admin-login" class="screen">
-    <div class="login-card">
-      <div class="login-header">
-        <div class="login-brand">
-          <span class="brand-mark">SG</span>
-          <div>
-            <h1>Kiting Versus <em>Admin</em></h1>
-            <p class="brand-sub">Acesso restrito à configuração</p>
+    <div class="login-card admin-login-card">
+      <aside class="login-visual">
+        <span class="login-visual-badge">SG</span>
+        <p class="login-kicker">Painel de controle</p>
+        <h2>Ajuste o jogo<br />em tempo real.</h2>
+        <p class="login-visual-copy">
+          Mapas, campeões, inimigos, power-ups e balanceamento dos treinos —
+          tudo salvo no servidor e aplicado sem reiniciar a partida.
+        </p>
+        <ul class="login-benefits">
+          <li><span aria-hidden="true">✓</span> Configuração global do game-server</li>
+          <li><span aria-hidden="true">✓</span> Overrides por campeão e treino</li>
+          <li><span aria-hidden="true">✓</span> Exportação e restauração em JSON</li>
+        </ul>
+        <span class="login-visual-glow" aria-hidden="true"></span>
+      </aside>
+
+      <div class="login-panel">
+        <div class="login-header">
+          <div class="login-brand">
+            <span class="brand-mark">SG</span>
+            <div>
+              <h1>Kiting Versus <em>Admin</em></h1>
+              <p class="brand-sub">Acesso restrito à configuração</p>
+            </div>
           </div>
         </div>
-      </div>
-      <form id="admin-login-form" class="login-form">
-        <div class="field">
-          <label for="admin-password">Senha de administrador</label>
-          <input type="password" id="admin-password" name="password" autocomplete="current-password" placeholder="Digite a senha" required />
+        <form id="admin-login-form" class="login-form">
+          <div class="field">
+            <label for="admin-password">Senha de administrador</label>
+            <div class="login-input-wrap">
+              <span class="login-input-icon" aria-hidden="true">⌁</span>
+              <input type="password" id="admin-password" name="password" autocomplete="current-password" placeholder="Digite a senha" required />
+              <button id="admin-password-toggle" class="login-pass-toggle" type="button" aria-label="Mostrar senha">Mostrar</button>
+            </div>
+            <p class="login-field-hint">A senha é validada pelo servidor central.</p>
+          </div>
+          <div id="login-error" class="login-error" role="alert"></div>
+          <button type="submit" class="btn btn-primary btn-block login-submit">Entrar no painel</button>
+        </form>
+        <div class="login-footer">
+          <button id="login-back" class="btn btn-ghost btn-sm" type="button">← Voltar ao menu</button>
         </div>
-        <div id="login-error" class="login-error" role="alert"></div>
-        <button type="submit" class="btn btn-primary btn-block">Entrar</button>
-      </form>
-      <div class="login-footer">
-        <button id="login-back" class="btn btn-ghost btn-sm" type="button">← Voltar ao menu</button>
       </div>
     </div>
   </section>
@@ -263,7 +382,7 @@
           <h2>Admin</h2>
           <p class="hint">
             Ajuste o mapa, os campeões, os inimigos e cada treino. Tudo é salvo
-            neste navegador e aplicado na hora — sem reiniciar o jogo.
+            no servidor e aplicado na hora — sem reiniciar o jogo.
           </p>
         </div>
         <button id="admin-close" class="btn btn-ghost btn-sm" type="button">← Menu</button>
@@ -282,29 +401,163 @@
   </section>
 
 </div>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.js"></script>
-<script type="module" src="/src/main.js"></script>
 
-  <!-- ══════════════════════ ARENA RESULT MODAL ══════════════════════ -->
-  <div id="arena-result-modal" class="modal-overlay">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h2 class="modal-title">—</h2>
-        <div class="modal-medal">—</div>
+  <!-- ══════════════════════ MOBILE: LANDSCAPE LOCK ══════════════════════ -->
+  <div id="orientation-lock" class="orientation-lock" role="alert" aria-live="assertive">
+    <div class="orientation-phone" aria-hidden="true"><span>16:9</span></div>
+    <h2>Deite o celular na horizontal</h2>
+    <p>O Kiting Versus Web Mobile foi desenhado para o modo paisagem, com os controles nos cantos e a Arena ocupando a tela inteira.</p>
+    <button id="orientation-fullscreen" class="btn btn-primary" type="button">Ativar tela cheia</button>
+  </div>
+
+  <!-- ══════════════════════ HELP MODAL ══════════════════════ -->
+  <div id="help-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="help-title">
+    <div class="modal-card help-card">
+      <div class="modal-header help-head">
+        <h2 class="modal-title" id="help-title">Controles &amp; Mecânica</h2>
+        <button id="help-close" class="btn btn-ghost btn-sm" type="button">Fechar</button>
       </div>
-      <div class="modal-body">
-        <div class="modal-score">0 x 0</div>
-        <div class="modal-champions">—</div>
-        <div class="modal-duration">—</div>
+      <div class="help-rows">
+        <div class="kbd-row"><span>Andar / Recuar</span><kbd>Botão dir. no chão</kbd></div>
+        <div class="kbd-row"><span>Atacar / Kitar</span><kbd>Botão dir. no inimigo</kbd></div>
+        <div class="kbd-row"><span>Attack Move</span><kbd>A + Clique</kbd></div>
+        <div class="kbd-row"><span>Parar ação</span><kbd>S</kbd></div>
+        <div class="kbd-row"><span>Habilidades</span><kbd>Q / W / E / R</kbd></div>
+        <div class="kbd-row"><span>Centralizar / Alternar câmera</span><kbd>Espaço / Y</kbd></div>
+        <div class="kbd-row"><span>Pausar</span><kbd>Esc</kbd></div>
+        <div class="kbd-row help-touch"><span>Andar / Recuar</span><kbd>Toque no chão</kbd></div>
+        <div class="kbd-row help-touch"><span>Atacar / Kitar</span><kbd>Botão Ataque</kbd></div>
+        <div class="kbd-row help-touch"><span>Habilidades</span><kbd>Botões Q / W / E / R</kbd></div>
+        <div class="kbd-row help-touch"><span>Câmera / Tela cheia</span><kbd>⛶ no canto superior</kbd></div>
       </div>
-      <div class="modal-actions">
-        <button class="modal-rematch btn btn-primary" type="button">Revanche</button>
-        <button class="modal-menu btn btn-ghost" type="button">Menu</button>
+      <p class="hint help-hint">
+        O anel azul indica seu alcance de ataque; o anel vermelho é o alcance
+        inimigo. Ataque na borda e recue antes do projétil inimigo fechar.
+      </p>
+      <p class="hint help-server">Servidor: <span id="help-server-url">—</span></p>
+    </div>
+  </div>
+
+  <!-- ══════════════════════ ONLINE: CONTA DO JOGADOR ══════════════════════ -->
+  <div id="player-auth-modal" class="modal-overlay auth-overlay">
+    <div class="modal-card auth-modal" role="dialog" aria-modal="true" aria-labelledby="player-auth-title">
+      <aside class="auth-visual">
+        <div class="auth-visual-art">
+          <img id="player-auth-art" src="./assets/champions/Ahri.png" alt="" />
+          <span class="auth-visual-art-fade" aria-hidden="true"></span>
+        </div>
+        <div class="auth-visual-copy">
+          <span class="auth-kicker">Kiting Versus Online</span>
+          <h3>Seu progresso,<br />em qualquer dispositivo.</h3>
+          <ul class="auth-benefits">
+            <li><span aria-hidden="true">✓</span> Recordes e níveis salvos na conta</li>
+            <li><span aria-hidden="true">✓</span> Fila 1v1 com servidor autoritativo</li>
+            <li><span aria-hidden="true">✓</span> Mesmo campeão em todos os navegadores</li>
+          </ul>
+        </div>
+        <span class="auth-visual-glow" aria-hidden="true"></span>
+      </aside>
+
+      <div class="auth-panel">
+        <div class="auth-head">
+          <div>
+            <p class="results-eyebrow">Conta online</p>
+            <h2 class="modal-title" id="player-auth-title">Entrar</h2>
+          </div>
+          <button id="player-auth-x" class="auth-close" type="button" aria-label="Fechar">×</button>
+        </div>
+
+        <form id="player-auth-form" class="auth-form" autocomplete="on">
+          <p id="player-auth-message" class="online-hint">Entre com sua conta do servidor para jogar online.</p>
+
+          <label class="auth-field">
+            <span>Usuário</span>
+            <div class="auth-input-wrap">
+              <span class="auth-input-icon" aria-hidden="true">@</span>
+              <input id="player-auth-name" name="username" type="text" autocomplete="username" placeholder="seu usuário" />
+            </div>
+          </label>
+
+          <label class="auth-field">
+            <span>Senha</span>
+            <div class="auth-input-wrap">
+              <span class="auth-input-icon" aria-hidden="true">••</span>
+              <input id="player-auth-password" name="password" type="password" autocomplete="current-password" placeholder="mínimo 4 caracteres" />
+              <button id="player-auth-toggle-pass" class="login-pass-toggle" type="button" aria-label="Mostrar senha">Mostrar</button>
+            </div>
+          </label>
+
+          <div id="player-auth-error" class="login-error" role="alert"></div>
+
+          <button id="player-auth-login" type="submit" class="btn btn-primary auth-submit">Entrar</button>
+
+          <div class="auth-form-foot">
+            <button id="player-auth-register" type="button" class="auth-switch">Ainda não tem conta? Criar conta</button>
+            <button id="player-auth-cancel" type="button" class="auth-switch auth-switch-muted">Jogar offline</button>
+          </div>
+        </form>
+
+        <p class="auth-foot">Ao entrar, o progresso salvo neste navegador é vinculado à sua conta.</p>
       </div>
     </div>
   </div>
 
-  <!-- Pause Menu Overlay (shared by drill and arena) -->
+  <!-- ══════════════════════ ONLINE: FILA ══════════════════════ -->
+  <div id="online-queue-modal" class="modal-overlay">
+    <div class="modal-card online-modal">
+      <div class="modal-header">
+        <div>
+          <p class="results-eyebrow">Arena online</p>
+          <h2 class="modal-title">Procurando partida</h2>
+        </div>
+        <div class="online-spinner" aria-hidden="true"></div>
+      </div>
+      <div class="modal-body online-body">
+        <p id="online-queue-status" class="online-status">Procurando outros jogadores...</p>
+        <p class="online-hint">Você entra na partida assim que outro jogador estiver na fila.</p>
+      </div>
+      <div class="modal-actions">
+        <button id="online-queue-cancel" class="btn btn-ghost" type="button">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════ ONLINE: PARTIDA ENCONTRADA ══════════════════════ -->
+  <div id="online-match-modal" class="modal-overlay">
+    <div class="modal-card online-modal">
+      <div class="modal-header">
+        <div>
+          <p class="results-eyebrow">Partida encontrada</p>
+          <h2 class="modal-title">Confirmar partida</h2>
+        </div>
+        <div class="online-countdown" id="online-match-countdown">15</div>
+      </div>
+      <div class="modal-body online-body">
+        <div class="online-players">
+          <div class="online-player" id="online-player-self">
+            <span class="online-player-tag">Você</span>
+            <strong class="online-player-name">—</strong>
+            <span class="online-player-champ">—</span>
+            <span class="online-player-ready">Aguardando</span>
+          </div>
+          <div class="online-vs">VS</div>
+          <div class="online-player" id="online-player-opponent">
+            <span class="online-player-tag">Oponente</span>
+            <strong class="online-player-name">—</strong>
+            <span class="online-player-champ">—</span>
+            <span class="online-player-ready">Aguardando</span>
+          </div>
+        </div>
+        <p id="online-match-status" class="online-status">Os dois jogadores precisam confirmar.</p>
+      </div>
+      <div class="modal-actions">
+        <button id="online-match-confirm" class="btn btn-primary" type="button">Confirmar</button>
+        <button id="online-match-cancel" class="btn btn-ghost" type="button">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════ PAUSE OVERLAY ══════════════════════ -->
   <div class="pause-overlay" id="pause-overlay">
     <div class="pause-menu">
       <div class="pause-header">
@@ -337,7 +590,6 @@
 
   <!-- ══════════════════════ GLOBAL HUD (shared by drill and arena) ══════════════════════ -->
   <div id="global-hud" class="global-hud">
-    <!-- Top-left: Drill info (name, level) - specific to drill screen -->
     <div class="drill-info-overlay" id="drill-info-overlay-global">
       <button id="drill-exit" class="btn btn-ghost btn-sm" type="button">← Sair</button>
       <div class="drill-title">
@@ -346,7 +598,6 @@
       </div>
     </div>
 
-    <!-- Top-center: Timer, Score, Coach -->
     <div class="drill-center-overlay" id="drill-center-overlay">
       <div class="timer-box">
         <div class="hud-timer" id="hud-timer">0:00</div>
@@ -355,7 +606,6 @@
       <div class="hud-coach" id="hud-coach"></div>
     </div>
 
-    <!-- Top-right: Stats chips and HP -->
     <div class="drill-stats-overlay" id="drill-stats-overlay">
       <div class="stat-chips" id="hud-stats"></div>
       <div class="hp-wrap" title="Sua vida">
@@ -364,9 +614,7 @@
       </div>
     </div>
 
-    <!-- Bottom HUD row: portrait (left) | abilities + bars (center) | items + coins (right) -->
     <div class="bottom-hud" id="bottom-hud">
-      <!-- Champion portrait HUD (left) -->
       <div class="portrait-container" id="portrait-container">
         <div class="hud-portrait" id="hud-portrait">
           <div class="portrait-frame">
@@ -380,12 +628,10 @@
         </div>
       </div>
 
-      <!-- Abilities + Health/Mana HUD (center) -->
       <div class="abilities-container" id="abilities-container">
         <div class="hud-abilities" id="hud-abilities"></div>
       </div>
 
-      <!-- Item panel HUD (right) with container box -->
       <div class="items-container" id="items-container">
         <div class="hud-items" id="hud-items">
           <div class="hud-items-grid" id="hud-items-grid">
@@ -401,16 +647,31 @@
       </div>
     </div>
 
-    <!-- Attributes HUD (bottom right) -->
+    <div id="touch-stick-zone" aria-hidden="true"></div>
+
+    <div class="wr-cluster" id="wr-cluster">
+      <div class="wr-aim-line" id="wr-aim-line" aria-hidden="true"></div>
+      <button class="wr-skill" data-slot="Q" type="button">Q<span class="wr-skill-cd" aria-hidden="true"></span></button>
+      <button class="wr-skill" data-slot="W" type="button">W<span class="wr-skill-cd" aria-hidden="true"></span></button>
+      <button class="wr-skill" data-slot="E" type="button">E<span class="wr-skill-cd" aria-hidden="true"></span></button>
+      <button class="wr-skill" data-slot="R" type="button">R<span class="wr-skill-cd" aria-hidden="true"></span></button>
+      <button class="wr-attack" id="wr-attack" type="button" aria-label="Auto ataque">⚔️<span class="wr-attack-cd" id="wr-attack-cd" aria-hidden="true"></span></button>
+    </div>
+
     <div class="hud-attributes" id="hud-attributes">
       <div class="attr-grid"></div>
     </div>
 
-    <!-- Camera mode -->
+    <button id="mobile-attrs-toggle" class="btn btn-ghost btn-sm" type="button">Atributos</button>
+    <button id="mobile-fullscreen" class="btn btn-ghost btn-sm" type="button" aria-label="Tela cheia">⛶</button>
+
     <div class="camera-mode" id="hud-camera-mode" data-state="locked" title="Y alterna câmera fixa/livre · segure Espaço para fixar no campeão">
       <span class="camera-mode-dot"></span><span class="camera-mode-text">Câmera fixa</span>
     </div>
   </div>
 
+<script src="./runtime-config.js"></script>
+<script src="./vendor/socket.io.min.js" onerror="this.onerror=null;this.src='https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.min.js'"></script>
+<script type="module" src="/src/main.js"></script>
 </body>
 </html>

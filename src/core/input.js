@@ -22,7 +22,16 @@ export class Input {
     this._cameraLocked = initialCameraLocked;
     this.enabled = true;
     this._zoomDelta = 0; // Accumulated zoom delta from wheel
+    // LoL-like aim: segurar Q/W/E/R (ou botão HUD) mira; soltar conjura.
+    this.abilityHeld = { Q: false, W: false, E: false, R: false };
+    this.aimHoverSlot = null; // hover no slot do HUD mostra o range
+    this.aimSlot = null;      // slot segurando para mirar (ou null)
+    this.touchAim = null;     // mobile: direção unitária {x,y} do arrasto no botão
+    this.touchTapSlot = null; // mobile: toque rápido (down+up entre frames)
+    this.touchTapAt = 0;      // timestamp do toque rápido
+    this.analog = null;       // mobile: {x, y} do joystick (-1..1)
     this._bind();
+    try { window.__hudInput = this; } catch {}
   }
 
   _bind() {
@@ -31,6 +40,8 @@ export class Input {
       const code = e.code;
       if (!this.keys.has(code)) this.pressed.add(code);
       this.keys.add(code);
+      const slot = { KeyQ: "Q", KeyW: "W", KeyE: "E", KeyR: "R" }[code];
+      if (slot) this.abilityHeld[slot] = true;
       // Y toggles camera lock (also persists to config)
       if (code === "KeyY") {
         this._cameraLocked = !this._cameraLocked;
@@ -45,6 +56,8 @@ export class Input {
     };
     const onKeyUp = this._onKeyUp = (e) => {
       this.keys.delete(e.code);
+      const slot = { KeyQ: "Q", KeyW: "W", KeyE: "E", KeyR: "R" }[e.code];
+      if (slot) this.abilityHeld[slot] = false;
     };
     const onBlur = this._onBlur = () => {
       this.keys.clear();
@@ -118,6 +131,13 @@ export class Input {
     this.mouse.x = 0;
     this.mouse.y = 0;
     this._lastClient = null;
+    this.abilityHeld = { Q: false, W: false, E: false, R: false };
+    this.aimSlot = null;
+    this.aimHoverSlot = null;
+    this.touchAim = null;
+    this.touchTapSlot = null;
+    this.touchTapAt = 0;
+    this.analog = null;
     // Não resetar _zoomDelta para preservar zoom entre modos
   }
 

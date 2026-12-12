@@ -7,11 +7,12 @@
  */
 
 import * as THREE from "../../vendor/three.module.js";
-import { buildChampionModel, animateModel } from "./models.js";
+import { buildChampionModel, animateModel } from "./model-builder.js";
 import { config, DEFAULTS } from "../config.js";
 import { CameraRig } from "./Camera.js";
 
 const GROUND_Y = 0;
+
 
 function makeFloorTexture(worldW, worldH) {
   const canvas = document.createElement("canvas");
@@ -135,6 +136,8 @@ export class Scene3D {
       this.rings = new Map();
     }
     if (this.focus) this.focus.visible = false;
+    if (this.mobileTarget) this.mobileTarget.visible = false;
+    this.attackRangeVisible = false;
     if (this.attackMoveMesh) {
       this.scene.remove(this.attackMoveMesh);
       this.attackMoveMesh.geometry.dispose();
@@ -228,18 +231,27 @@ export class Scene3D {
       if (!unit) continue;
       seen.add(unit.id);
       let view = this.unitViews.get(unit.id);
+      
       if (!view) {
-        const model = buildChampionModel(unit.data || { alias: unit.name });
+        // NOVO: Usar modelView já criado pelo ChampionFactory
+        // Se não tiver (legacy), criar via buildChampionModel
+        let modelView = unit.modelView;
+        if (!modelView) {
+          const model = buildChampionModel(unit.data || { alias: unit.name });
+          modelView = { root: model.root, parts: model.parts, controller: model.controller };
+        }
+        
+        const { root, parts } = modelView;
+        
         const blob = new THREE.Mesh(
           new THREE.CircleGeometry(unit.radius * 0.85, 20),
           new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35 }),
         );
         blob.rotation.x = -Math.PI / 2;
         blob.position.y = 2;
-        model.root.add(blob);
+        root.add(blob);
 
         const plate = new THREE.Group();
-        // Get arena settings for HP bar dimensions
         const arenaSettings = config?.state?.arenaSettings || DEFAULTS.arenaSettings;
         const hpBarWidth = arenaSettings.hpBarWidth || 80;
         const hpBarHeight = arenaSettings.hpBarHeight || 16;
@@ -260,11 +272,15 @@ export class Scene3D {
         plate.renderOrder = 999;
         this.scene.add(plate);
 
-        this.scene.add(model.root);
-        view = { model, blob, plate, barFill, barBg, label, facing: 0 };
+        this.scene.add(root);
+        view = { model: modelView, blob, plate, barFill, barBg, label, facing: 0 };
         this.unitViews.set(unit.id, view);
       }
-      view.model.root.position.set(unit.x || 0, 0, unit.y || 0);
+      
+      const { model, blob, plate, barFill, barBg, label, facing } = view;
+      const { root, parts } = model;
+      
+      root.position.set(unit.x || 0, 0, unit.y || 0);
       const fx = unit.facing?.x || 1;
       const fy = unit.facing?.y || 0;
       const want = Math.atan2(fx, fy);
@@ -272,28 +288,29 @@ export class Scene3D {
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
       view.facing += diff * 0.25;
-      view.model.root.rotation.y = view.facing;
+      root.rotation.y = view.facing;
 
       const pct = Math.max(0, Math.min(1, unit.hp / Math.max(unit.maxHp, 1)));
       const arenaSettings = config?.state?.arenaSettings || DEFAULTS.arenaSettings;
       const hpBarWidth = arenaSettings.hpBarWidth || 80;
       const useHudColor = arenaSettings.hpBarUseHudColor !== false;
       
-      view.barFill.scale.x = Math.max(0.001, pct);
-      view.barFill.position.x = -(hpBarWidth / 2 - 2) * (1 - pct);
+      barFill.scale.x = Math.max(0.001, pct);
+      barFill.position.x = -(hpBarWidth / 2 - 2) * (1 - pct);
       if (useHudColor) {
-        view.barFill.material.color.set(pct > 0.4 ? 0x46d39a : (pct > 0.25 ? 0xffb454 : 0xff5f6d));
+        barFill.material.color.set(pct > 0.4 ? 0x46d39a : (pct > 0.25 ? 0xffb454 : 0xff5f6d));
       }
-      view.plate.visible = unit.alive;
-      if (view.plate.visible && this.camera) {
-        view.plate.position.set(unit.x, 215, unit.y);
+      plate.visible = unit.alive;
+      if (plate.visible && this.camera) {
+        plate.position.set(unit.x, 215, unit.y);
         try {
-          view.plate.quaternion.copy(this.camera.quaternion);
+          plate.quaternion.copy(this.camera.quaternion);
         } catch (e) {}
       }
 
-      animateModel(view.model, unit, this.dt || 0.016, this.worldTime || 0);
-      view.blob.visible = unit.alive;
+      // animateModel agora usa o controller interno se disponível (dados da Engine)
+      animateModel(model, unit, this.dt || 0.016, this.worldTime || 0);
+      blob.visible = unit.alive;
     }
 
     for (const [id, view] of this.unitViews) {
@@ -394,6 +411,15 @@ export class Scene3D {
       own.visible = true;
       own.scale.setScalar(player.attackRange || 550);
       own.position.set(player.x || 0, 3, player.y || 0);
+    }
+
+    // Mobile/Wild Rift: ao segurar o botão de AA, mostra o alcance de ataque
+    // do campeão (anel dourado) para o jogador medir a distância no kiting.
+    if (player && player.alive && this.attackRangeVisible) {
+      const mobile = this.ensureRing("mobile-attack-range", 0xffc857, 0.42);
+      mobile.visible = true;
+      mobile.scale.setScalar(player.attackRange || 550);
+      mobile.position.set(player.x || 0, 3, player.y || 0);
     }
 
     // Attack-move indicator (orange filled circle) - always follows player, visibility controlled by A key
@@ -728,6 +754,75 @@ export class Scene3D {
     }
   }
 
+  /** Desenha o preview de mira estilo LoL (hover ou segurando). */
+  drawAimPreview(world, opts = {}) {
+    const player = opts.player;
+    const input = opts.input;
+    if (!player || !input || !player.alive) { this?.aimMesh && (this.aimMesh.visible = false); return; }
+    const slot = input.aimSlot || input.aimHoverSlot;
+    if (!slot) { if (this.aimMesh) this.aimMesh.visible = false; return; }
+    const spell = player.spells?.get(slot) || player.data?.spells?.find((s) => s.slot === slot);
+    if (!spell) { if (this.aimMesh) this.aimMesh.visible = false; return; }
+
+    const holding = !!input.aimSlot;
+    const color = holding ? 0xffb454 : 0x4ea1ff;
+    const opacity = holding ? 0.28 : 0.16;
+    const range = spell.range ?? spell.length ?? 800;
+    const mx = input.mouse?.x ?? player.x; const my = input.mouse?.y ?? player.y;
+    const dx = mx - player.x; const dy = my - player.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const clamped = Math.min(d, range);
+    const nx = dx / d; const ny = dy / d;
+    const cx = player.x + nx * clamped; const cy = player.y + ny * clamped;
+
+    if (!this.aimMesh) {
+      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false });
+      this.aimMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+      this.aimMesh.rotation.x = -Math.PI / 2;
+      this.aimMesh.position.y = 6;
+      this.scene.add(this.aimMesh);
+    }
+    const mesh = this.aimMesh;
+    mesh.visible = true;
+    mesh.material.color.set(color);
+    mesh.material.opacity = opacity;
+    if ((spell.shape || "linear") === "circle") {
+      mesh.geometry.dispose();
+      mesh.geometry = new THREE.CircleGeometry(Math.max(spell.radius || 200, 40), 48);
+      mesh.position.set(cx, 6, cy);
+      mesh.rotation.set(-Math.PI / 2, 0, 0);
+      mesh.scale.setScalar(1);
+    } else if ((spell.shape || "linear") === "self") {
+      mesh.geometry.dispose();
+      mesh.geometry = new THREE.RingGeometry((spell.range || 300) - 10, (spell.range || 300), 48);
+      mesh.position.set(player.x, 6, player.y);
+      mesh.rotation.set(-Math.PI / 2, 0, 0);
+      mesh.scale.setScalar(1);
+    } else {
+      // linear / cone: quad na direção do cursor, limitado ao alcance
+      const len = Math.max(clamped, 40);
+      const width = (spell.width || 80) * 2;
+      mesh.geometry.dispose();
+      mesh.geometry = new THREE.PlaneGeometry(1, 1);
+      mesh.scale.set(width, len, 1);
+      mesh.position.set(player.x + nx * (len / 2), 6, player.y + ny * (len / 2));
+      mesh.rotation.set(-Math.PI / 2, 0, Math.atan2(-nx, -ny));
+    }
+    // Marcador da ponta (onde o projétil nasce) quando segurando.
+    if (holding && !this.aimTip) {
+      this.aimTip = new THREE.Mesh(
+        new THREE.RingGeometry(16, 24, 24),
+        new THREE.MeshBasicMaterial({ color: 0xffb454, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }),
+      );
+      this.aimTip.rotation.x = -Math.PI / 2;
+      this.scene.add(this.aimTip);
+    }
+    if (this.aimTip) {
+      this.aimTip.visible = holding;
+      if (holding) this.aimTip.position.set(cx, 7, cy);
+    }
+  }
+
   render(world, opts = {}) {
     const dt = opts.dt ?? 0.016;
     this.dt = dt;
@@ -741,6 +836,7 @@ export class Scene3D {
 
     this.syncUnits(world);
     this.drawRanges(world, opts.player, opts.showRanges !== false, opts.attackMoveActive, opts);
+    this.drawAimPreview(world, opts);
     this.syncSkillshots(world);
     this.syncProjectiles(world);
     this.syncEffects(world);
@@ -793,6 +889,42 @@ export class Scene3D {
     }
     this.focus.visible = Boolean(unit);
     if (unit) this.focus.position.set(unit.x, 5, unit.y);
+  }
+
+  /** Anel dourado de alcance de ataque enquanto o AA mobile está pressionado. */
+  setAttackRangeVisible(visible) {
+    this.attackRangeVisible = Boolean(visible);
+    if (!this.attackRangeVisible && this.rings) {
+      const ring = this.rings.get("mobile-attack-range");
+      if (ring) ring.visible = false;
+    }
+  }
+
+  /**
+   * Indicador mobile de alvo (Wild Rift): anel amarelo no alvo em seleção
+   * manual por arraste e no alvo travado (target lock). Separado do anel
+   * verde de foco do controller para não misturar as duas leituras.
+   */
+  setMobileTarget(unit, color = 0xffc857) {
+    if (!this.mobileTarget) {
+      this.mobileTarget = new THREE.Mesh(
+        new THREE.RingGeometry(0.92, 1.05, 48),
+        new THREE.MeshBasicMaterial({
+          color, transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthWrite: false,
+        }),
+      );
+      this.mobileTarget.rotation.x = -Math.PI / 2;
+      this.mobileTarget.position.y = 6;
+      this.scene.add(this.mobileTarget);
+    }
+    const ring = this.mobileTarget;
+    ring.visible = Boolean(unit);
+    if (!unit) return;
+    ring.material.color.set(color);
+    const base = (unit.radius || 50) + 16;
+    const pulse = 1 + Math.sin((this.worldTime || 0) * 7) * 0.04;
+    ring.scale.setScalar(base * pulse);
+    ring.position.set(unit.x, 6, unit.y);
   }
 
   updateCamera(player, dt, edgeScroll = null, cameraLocked = true, snap = false) {

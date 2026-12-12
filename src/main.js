@@ -2,21 +2,24 @@ import { Loop } from "./core/loop.js";
 import { Input } from "./core/input.js";
 import { Scene3D } from "./engine/scene3d.js";
 import { buildDrills, CATEGORY_LABEL } from "./drills/index.js";
+import { loadOverrides, importOverrides } from "./drills/tuning.js";
 import { store } from "./store.js";
 import { orderLabel } from "./engine/orders.js";
 import { formatTime, makeRng } from "./core/math.js";
 import { config, applyChampionOverrides, applyDrillOverrides } from "./config.js";
 import { syncArena, ARENA } from "./engine/battlefield.js";
 import { buildVersusDrill } from "./drills/versus.js";
+import { OnlineVersusDrill } from "./drills/versus-online.js";
 import { createAdmin } from "./admin.js";
 import { gameState } from "./core/GameState.js";
-import { championRegistry } from "./champions/index.js";
+import { championRegistry, preloadChampions } from "./champions/index.js";
 import { updateHud, updateCameraMode, banner } from "./ui/hud.js";
 
 const $ = (sel) => document.querySelector(sel);
 
 let lastFrame = performance.now();
 let lastDelta = 0.016;
+let configSyncTimer = 0;
 
 const app = {
   champions: [],
@@ -33,14 +36,15 @@ const app = {
   onlineRoom: null,
   onlineOpponent: null,
   onlineConnected: false,
-  onlineLobbyActive: false,
-  onlineLobbyTimer: 0,
+  online: null, // estado do fluxo online (fila/confirmação/partida)
+  onlineCountdownInterval: null,
+  onlineQueueTicker: null,
   adminAuthenticated: false,
 };
 
+// Socket e REST usam a MESMA fonte de URL (api.js → SERVER_URL()).
 // Objeto app no scope do módulo; sem window.app global.
 
-const SOCKET_URL = 'http://localhost:3002';
 const ADMIN_AUTH_KEY = 'kitingVersus-web.admin-auth';
 const ADMIN_SESSION_KEY = 'kitingVersus-web.admin-session';
 const DEFAULT_ADMIN_PASSWORD_HASH = '240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9';
@@ -98,9 +102,22 @@ function clearAdminAuth() {
     localStorage.removeItem(ADMIN_AUTH_KEY);
   } catch {}
   app.adminAuthenticated = false;
+  import("./api.js").then(({ adminLogout }) => adminLogout()).catch(() => {});
 }
 
 async function verifyAdminPassword(password) {
+  // Autoridade de admin = servidor. O hash local é só fallback de dev offline.
+  let online = false;
+  try {
+    const { available, adminLogin } = await import("./api.js");
+    online = await available();
+    if (online) {
+      await adminLogin("admin", password);
+      return true;
+    }
+  } catch (err) {
+    if (online) return false; // servidor respondeu: senha/usuário inválido
+  }
   const hash = await hashPassword(password);
   const storedHash = getStoredPasswordHash();
   return hash === storedHash;
@@ -189,110 +206,529 @@ function logoutAdmin() {
   showScreen('menu');
 }
 
-function initSocket() {
-  if (!window.io) {
-    console.warn('Socket.io client not loaded');
+/* ───────────────────────── online: UI helpers ───────────────────────── */
+
+function hideOnlineModals() {
+  ['#online-queue-modal', '#online-match-modal'].forEach((sel) => {
+    document.querySelector(sel)?.classList.remove('visible');
+  });
+  if (app.onlineCountdownInterval) {
+    clearInterval(app.onlineCountdownInterval);
+    app.onlineCountdownInterval = null;
+  }
+  if (app.onlineQueueTicker) {
+    clearInterval(app.onlineQueueTicker);
+    app.onlineQueueTicker = null;
+  }
+}
+
+function resetOnlineFlow() {
+  hideOnlineModals();
+  app.online = null;
+}
+
+function setQueueStatus(text) {
+  const el = document.querySelector('#online-queue-status');
+  if (el) el.textContent = text;
+}
+
+function showQueueModal() {
+  hideOnlineModals();
+  setQueueStatus('Procurando outros jogadores...');
+  document.querySelector('#online-queue-modal')?.classList.add('visible');
+  const startedAt = Date.now();
+  app.onlineQueueTicker = setInterval(() => {
+    if (app.online?.state !== 'queued') return;
+    const secs = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+    setQueueStatus(`Procurando outros jogadores... ${secs}s`);
+  }, 1000);
+}
+
+function championName(alias) {
+  const champ = app.champions.find((c) => c.alias === alias);
+  return champ?.name || alias || '—';
+}
+
+function updateMatchModal() {
+  const online = app.online;
+  if (!online || online.state !== 'found') return;
+  const self = document.querySelector('#online-player-self');
+  const opp = document.querySelector('#online-player-opponent');
+  const role = online.role;
+  const other = role === 'p1' ? 'p2' : 'p1';
+  const selfReady = !!online.ready?.[role];
+  const oppReady = !!online.ready?.[other];
+
+  if (self) {
+    self.querySelector('.online-player-name').textContent = 'Você';
+    self.querySelector('.online-player-champ').textContent = championName(online.champion);
+    const r = self.querySelector('.online-player-ready');
+    r.textContent = selfReady ? '✓ Confirmado' : 'Aguardando';
+    r.classList.toggle('is-ready', selfReady);
+  }
+  if (opp) {
+    opp.querySelector('.online-player-name').textContent = online.opponentName || 'Oponente';
+    opp.querySelector('.online-player-champ').textContent = championName(online.opponentChampion);
+    const r = opp.querySelector('.online-player-ready');
+    r.textContent = oppReady ? '✓ Confirmado' : 'Aguardando';
+    r.classList.toggle('is-ready', oppReady);
+  }
+
+  const status = document.querySelector('#online-match-status');
+  if (status) {
+    if (selfReady && oppReady) status.textContent = 'Os dois confirmaram — iniciando partida...';
+    else if (selfReady) status.textContent = 'Você confirmou. Aguardando o oponente...';
+    else if (oppReady) status.textContent = 'O oponente já confirmou. Confirme para começar!';
+    else status.textContent = 'Os dois jogadores precisam confirmar.';
+  }
+
+  const confirm = document.querySelector('#online-match-confirm');
+  if (confirm) {
+    confirm.disabled = selfReady;
+    confirm.textContent = selfReady ? 'Confirmado' : 'Confirmar';
+  }
+}
+
+function startConfirmCountdown(ms) {
+  const total = Math.max(1, Math.round((Number(ms) || 15000) / 1000));
+  let left = total;
+  const el = document.querySelector('#online-match-countdown');
+  if (el) el.textContent = String(left);
+  if (app.onlineCountdownInterval) clearInterval(app.onlineCountdownInterval);
+  app.onlineCountdownInterval = setInterval(() => {
+    left -= 1;
+    if (el) el.textContent = String(Math.max(0, left));
+    if (left <= 0) {
+      clearInterval(app.onlineCountdownInterval);
+      app.onlineCountdownInterval = null;
+      const status = document.querySelector('#online-match-status');
+      if (status) status.textContent = 'Tempo para confirmar esgotado.';
+    }
+  }, 1000);
+}
+
+function openMatchFound(payload) {
+  if (!app.online) app.online = {};
+  Object.assign(app.online, {
+    state: 'found',
+    matchId: payload.matchId,
+    roomCode: payload.roomCode,
+    role: payload.role,
+    champion: payload.champion,
+    opponentChampion: payload.opponentChampion,
+    opponentName: payload.opponentName,
+    settings: payload.settings,
+    serverAuthoritative: payload.serverAuthoritative === true,
+    ready: { p1: false, p2: false },
+  });
+  document.querySelector('#online-queue-modal')?.classList.remove('visible');
+  updateMatchModal();
+  document.querySelector('#online-match-modal')?.classList.add('visible');
+  startConfirmCountdown(payload.confirmTimeoutMs);
+}
+
+/* ───────────────────────── online: matchmaking ───────────────────────── */
+
+async function startOnlineQueue() {
+  if (app.online?.state === 'queued' || app.online?.state === 'found') return;
+
+  let mod;
+  try { mod = await import('./api.js'); }
+  catch { banner('Servidor online indisponível.', 'bad'); return; }
+  const { api, available, getToken } = mod;
+
+  if (!(await available())) {
+    banner('Servidor online indisponível. Verifique a configuração do game-server.', 'bad');
     return;
   }
-  app.socket = io(SOCKET_URL, { transports: ['websocket', 'polling'] });
+
+  // Gate de conta: sem token → modal para entrar/criar conta.
+  if (!getToken()) {
+    openPlayerAuth({
+      message: 'Para entrar na fila online você precisa de uma conta no servidor. Entre ou crie uma agora.',
+      onSuccess: startOnlineQueue,
+    });
+    return;
+  }
+  try {
+    await api.me();
+  } catch {
+    try { mod.setToken?.(null); } catch {}
+    openPlayerAuth({
+      message: 'Sua sessão expirou. Entre novamente (ou crie uma conta) para jogar online.',
+      onSuccess: startOnlineQueue,
+    });
+    return;
+  }
+
+  // O socket é criado no boot quando o servidor já está online; se ele subiu
+  // depois (ou o client abriu offline), tenta conectar sob demanda.
+  if (!app.socket) {
+    try { await initSocket(); } catch {}
+  }
+  if (!app.socket) { banner('Conexão em tempo real indisponível.', 'bad'); return; }
+
+  const champion = document.querySelector('#arena-p1-champion')?.value;
+  if (!champion) { banner('Escolha um campeão antes de entrar na fila.', 'bad'); return; }
+
+  const settings = {
+    powerups: !!document.querySelector('#arena-powerups-enabled')?.checked,
+    abilities: document.querySelector('#arena-abilities-enabled')
+      ? !!document.querySelector('#arena-abilities-enabled').checked
+      : true,
+  };
+
+  app.online = { state: 'queued', champion, settings, ready: { p1: false, p2: false } };
+  showQueueModal();
+
+  const token = getToken();
+  const emitFind = () => {
+    if (!app.online || app.online.state !== 'queued') return;
+    app.socket.emit('find-match', { champion, token, settings });
+  };
+  if (app.socket.connected) emitFind();
+  else {
+    setQueueStatus('Conectando ao servidor...');
+    app.socket.once('connect', emitFind);
+  }
+}
+
+function cancelOnlineQueue() {
+  try { app.socket?.emit('cancel-match'); } catch {}
+  resetOnlineFlow();
+  renderArenaSetup();
+  showScreen('arena-setup');
+}
+
+function confirmOnlineMatch() {
+  if (!app.online || app.online.state !== 'found') return;
+  app.online.state = 'confirming';
+  const btn = document.querySelector('#online-match-confirm');
+  if (btn) { btn.disabled = true; btn.textContent = 'Confirmando...'; }
+  try { app.socket?.emit('player-ready'); } catch {}
+}
+
+function startOnlineMatch(payload) {
+  hideOnlineModals();
+  if (!app.online) app.online = {};
+  Object.assign(app.online, payload, { state: 'playing' });
+
+  const localChampion = app.champions.find((c) => c.alias === payload.champion) || app.champions[0];
+  const opponentChampion = app.champions.find((c) => c.alias === payload.opponentChampion) || app.champions[1] || app.champions[0];
+  startVersus({
+    mode: 'online',
+    isBot: false,
+    online: payload,
+    champion: localChampion,
+    champion2: opponentChampion,
+  });
+}
+
+async function initSocket() {
+  if (app.socket) return app.socket;
+  if (!window.io) {
+    console.warn('Socket.io client not loaded');
+    return null;
+  }
+  let serverUrl;
+  try { ({ SERVER_URL: serverUrl } = await import("./api.js")); } catch { return null; }
+  app.socket = io(serverUrl(), { transports: ['websocket', 'polling'] });
 
   app.socket.on('connect', () => {
     app.onlineConnected = true;
     console.log('Connected to online server:', app.socket.id);
   });
 
+  app.socket.on('connect_error', (err) => {
+    console.warn('Online socket connection error:', err?.message || err);
+    if (app.online?.state === 'queued') {
+      setQueueStatus('Reconectando ao servidor...');
+    }
+  });
+
   app.socket.on('disconnect', () => {
     app.onlineConnected = false;
-  });
-
-  app.socket.on('room-created', ({ roomCode, role, champion }) => {
-    app.onlineRoom = { roomCode, role };
-    app.onlineLobbyActive = true;
-    app.onlineLobbyTimer = 5;
-    showScreen('arena-lobby');
-    updateLobbyUI();
-    startLobbyCountdown();
-  });
-
-  app.socket.on('room-joined', ({ roomCode, role, champion }) => {
-    app.onlineRoom = { roomCode, role };
-    app.onlineLobbyActive = true;
-    app.onlineLobbyTimer = 5;
-    showScreen('arena-lobby');
-    updateLobbyUI();
-    startLobbyCountdown();
-  });
-
-  app.socket.on('match-found', ({ roomCode, role, opponentChampion }) => {
-    app.onlineRoom = { roomCode, role };
-    app.onlineLobbyActive = true;
-    app.onlineLobbyTimer = 5;
-    showScreen('arena-lobby');
-    updateLobbyUI();
-    startLobbyCountdown();
-  });
-
-  app.socket.on('room-full', ({ roomCode }) => {
-    app.onlineLobbyTimer = 5;
-    updateLobbyUI();
-    startLobbyCountdown();
-  });
-
-  app.socket.on('room-error', ({ message }) => {
-    alert(message);
-  });
-}
-
-function startLobbyCountdown() {
-  const timer = setInterval(() => {
-    app.onlineLobbyTimer--;
-    updateLobbyUI();
-    if (app.onlineLobbyTimer <= 0) {
-      clearInterval(timer);
-      app.onlineLobbyActive = false;
-      startOnlineMatch();
+    if (app.online?.state === 'playing') {
+      banner('Conexão com o servidor perdida.', 'bad');
+      finishOnlineByDisconnect();
+    } else if (app.online?.state === 'queued' || app.online?.state === 'found' || app.online?.state === 'confirming') {
+      resetOnlineFlow();
+      banner('Conexão com o servidor perdida.', 'bad');
     }
-  }, 1000);
-  app.onlineLobbyTimerInterval = timer;
+  });
+
+  app.socket.on('auth-required', () => {
+    resetOnlineFlow();
+    openPlayerAuth({
+      message: 'Sua conta não foi reconhecida pelo servidor. Entre novamente ou crie uma conta.',
+      onSuccess: startOnlineQueue,
+    });
+  });
+
+  app.socket.on('queue-joined', () => {
+    if (app.online?.state === 'queued') setQueueStatus('Procurando outros jogadores...');
+  });
+
+  app.socket.on('match-found', (payload) => openMatchFound(payload));
+
+  app.socket.on('ready-state', ({ ready } = {}) => {
+    if (!app.online || (app.online.state !== 'found' && app.online.state !== 'confirming')) return;
+    app.online.ready = { p1: !!ready?.p1, p2: !!ready?.p2 };
+    if (app.online.state === 'confirming' && app.online.ready[app.online.role]) {
+      app.online.state = 'found';
+    }
+    updateMatchModal();
+  });
+
+  app.socket.on('match-start', (payload) => startOnlineMatch(payload));
+
+  app.socket.on('match-cancelled', ({ reason } = {}) => {
+    const messages = {
+      'confirm-timeout': 'Tempo para confirmar esgotado. Ninguém confirmou a partida.',
+      'player-cancelled': 'A partida foi cancelada por um dos jogadores.',
+      'opponent-left': 'O oponente saiu antes da partida começar.',
+      'match-timeout': 'A partida expirou.',
+    };
+    if (app.session?.online) {
+      if (reason === 'match-timeout') {
+        const run = app.session.run;
+        if (run && !run.finished) {
+          run.finished = true;
+          run.outcome = run.playerKills > run.botKills ? 'victory' : 'defeat';
+        }
+        banner(messages[reason] || 'Partida encerrada.', run?.outcome === 'victory' ? 'good' : 'bad');
+        maybeFinishSession();
+        return;
+      }
+      finishOnlineByDisconnect({ message: messages[reason] || 'Partida encerrada.' });
+      return;
+    }
+    resetOnlineFlow();
+    renderArenaSetup();
+    showScreen('arena-setup');
+    banner(messages[reason] || 'Partida cancelada.', 'bad');
+  });
+
+  // Estado autoritativo vindo do servidor central (modo server-authoritative).
+  // Ambos os clientes recebem o mesmo estado e renderizam.
+  app.socket.on('game-state', (state) => {
+    try {
+      if (app.session?.run?.applyServerState) {
+        app.session.run.applyServerState(state);
+        maybeFinishSession();
+      } else {
+        console.log('[CLIENT] game-state recebido mas run não tem applyServerState', state?.roomCode);
+      }
+    } catch (e) {
+      console.error('applyServerState error', e);
+    }
+  });
+
+  // Relay da partida (modelo legado host-authoritativo, mantido para retrocompat).
+  app.socket.on('opponent-input', ({ input } = {}) => {
+    try { app.session?.run?.applyRemoteNet?.(input); } catch {}
+  });
+  app.socket.on('opponent-state', ({ state } = {}) => {
+    try { app.session?.run?.applySnapshot?.(state); } catch {}
+  });
+
+  app.socket.on('opponent-disconnected', () => {
+    if (app.session?.online) {
+      finishOnlineByDisconnect({ message: 'O oponente desconectou. Vitória por W.O.' });
+    } else {
+      resetOnlineFlow();
+      banner('O oponente desconectou.', 'bad');
+    }
+  });
+
+  app.socket.on('match-ended', ({ winnerRole } = {}) => {
+    if (app.session?.online && app.session.run && !app.session.run.finished) {
+      const run = app.session.run;
+      run.finished = true;
+      run.outcome = winnerRole ? (winnerRole === run.localRole ? 'victory' : 'defeat') : 'defeat';
+    }
+    if (app.online) app.online.ended = true;
+    maybeFinishSession();
+  });
+
+  app.socket.on('queue-left', () => {});
+
+  app.socket.on('room-error', ({ message } = {}) => {
+    resetOnlineFlow();
+    banner(message || 'Não foi possível entrar na partida.', 'bad');
+  });
+
+  return app.socket;
 }
 
-function updateLobbyUI() {
-  const timerEl = document.getElementById('lobby-timer');
-  const statusEl = document.getElementById('lobby-status');
-  const p1El = document.getElementById('lobby-p1');
-  const p2El = document.getElementById('lobby-p2');
-  if (!timerEl || !statusEl) return;
-
-  timerEl.textContent = app.onlineLobbyTimer;
-  statusEl.textContent = app.onlineLobbyTimer > 0 ? 'Adversário encontrado! Iniciando em...' : 'Iniciando partida...';
-
-  if (p1El) {
-    p1El.querySelector('.name').textContent = app.onlineRoom.role === 'p1' ? 'Você' : 'Oponente';
-    p1El.querySelector('.ready').textContent = 'Pronto';
+/** Encerra a sessão online (W.O./queda) mantendo o resultado visível. */
+function finishOnlineByDisconnect({ message = 'O oponente saiu da partida.' } = {}) {
+  if (!app.session?.online) {
+    resetOnlineFlow();
+    banner(message, 'bad');
+    return;
   }
-  if (p2El) {
-    p2El.querySelector('.name').textContent = app.onlineRoom.role === 'p2' ? 'Você' : 'Oponente';
-    p2El.querySelector('.ready').textContent = 'Pronto';
+  const run = app.session.run;
+  if (!run.finished) {
+    run.finished = true;
+    run.outcome = 'victory';
+  }
+  banner(message, 'bad');
+  maybeFinishSession();
+}
+
+/**
+ * Fecha a sessão assim que a run termina — inclusive quando o loop local está
+ * pausado ou a aba está em segundo plano (no online o servidor continua
+ * simulando; a tela de resultado não pode depender do próximo rAF).
+ */
+function maybeFinishSession() {
+  if (!app.session || app.session.ending) return false;
+  if (!app.session.run?.finished) return false;
+  app.session.ending = true;
+  finishVersus(app.session.run);
+  return true;
+}
+
+/* ───────────────────────── online: conta do jogador ───────────────────────── */
+
+let pendingAuthAction = null;
+let playerAuthMode = "login";
+let playerAuthMessageOverride = "";
+
+function setPlayerAuthMode(mode) {
+  playerAuthMode = mode === "register" ? "register" : "login";
+  const isRegister = playerAuthMode === "register";
+  const title = document.querySelector('#player-auth-title');
+  const submit = document.querySelector('#player-auth-login');
+  const switchBtn = document.querySelector('#player-auth-register');
+  const pass = document.querySelector('#player-auth-password');
+  const msg = document.querySelector('#player-auth-message');
+  if (title) title.textContent = isRegister ? 'Criar conta' : 'Entrar';
+  if (submit) submit.textContent = isRegister ? 'Criar conta' : 'Entrar';
+  if (switchBtn) {
+    switchBtn.textContent = isRegister
+      ? 'Já tenho conta? Entrar'
+      : 'Ainda não tem conta? Criar conta';
+  }
+  if (pass) pass.autocomplete = isRegister ? 'new-password' : 'current-password';
+  if (msg && !playerAuthMessageOverride) {
+    msg.textContent = isRegister
+      ? 'Crie sua conta para salvar o progresso e jogar online.'
+      : 'Entre com sua conta do servidor para jogar online.';
+  }
+}
+
+async function openPlayerAuth({ message = '', onSuccess = null } = {}) {
+  pendingAuthAction = onSuccess;
+  playerAuthMessageOverride = message || "";
+  const modal = document.querySelector('#player-auth-modal');
+  if (!modal) { banner('Login online indisponível.', 'bad'); return; }
+  setPlayerAuthMode("login");
+  const msg = document.querySelector('#player-auth-message');
+  if (msg) msg.textContent = message || 'Entre com sua conta do servidor para jogar online.';
+  const err = document.querySelector('#player-auth-error');
+  if (err) { err.textContent = ''; err.classList.remove('visible'); }
+  const nameInput = document.querySelector('#player-auth-name');
+  const passInput = document.querySelector('#player-auth-password');
+  if (passInput) passInput.value = '';
+  const art = document.querySelector('#player-auth-art');
+  const champ = championByAlias(store.champion());
+  if (art && champ) art.src = championImageSrc(champ.alias);
+  modal.classList.add('visible');
+  nameInput?.focus();
+
+  try {
+    const { available } = await import('./api.js');
+    if (!(await available())) showAuthError('Servidor online indisponível. Verifique a configuração do game-server.');
+  } catch {}
+}
+
+function closePlayerAuth() {
+  document.querySelector('#player-auth-modal')?.classList.remove('visible');
+  pendingAuthAction = null;
+}
+
+function showAuthError(text) {
+  const el = document.querySelector('#player-auth-error');
+  if (!el) return;
+  el.textContent = text;
+  el.classList.add('visible');
+}
+
+async function submitPlayerAuth(create = false) {
+  const nameInput = document.querySelector('#player-auth-name');
+  const passInput = document.querySelector('#player-auth-password');
+  const name = nameInput?.value?.trim() || '';
+  const password = passInput?.value || '';
+  if (!name) { showAuthError('Informe um nome de usuário.'); nameInput?.focus(); return; }
+  if (password.length < 4) { showAuthError('A senha precisa ter pelo menos 4 caracteres.'); passInput?.focus(); return; }
+
+  const loginBtn = document.querySelector('#player-auth-login');
+  const registerBtn = document.querySelector('#player-auth-register');
+  if (loginBtn) loginBtn.disabled = true;
+  if (registerBtn) registerBtn.disabled = true;
+  try {
+    const { api } = await import('./api.js');
+    if (create) await api.register(name, password);
+    else await api.login(name, password);
+    const openLogin = document.querySelector('#open-login');
+    if (openLogin) openLogin.textContent = `Sair (${name})`;
+    const cb = pendingAuthAction;
+    pendingAuthAction = null;
+    document.querySelector('#player-auth-modal')?.classList.remove('visible');
+
+    // Vincular progresso local à conta (primeiro login importa recordes anônimos).
+    try {
+      const link = await store.linkAccount(name);
+      if (link.imported) {
+        banner(`${link.imported} recorde(s) importado(s) para a conta ${name}.`, 'ok');
+      }
+    } catch (e) {
+      console.warn('linkAccount falhou:', e);
+    }
+
+    banner(create ? `Conta criada — logado como ${name}` : `Logado como ${name}`, 'ok');
+    cb?.();
+  } catch (err) {
+    const msg = err?.message || 'falha de autenticação';
+    showAuthError(create
+      ? `Não foi possível criar a conta: ${msg}`
+      : `Não foi possível entrar: ${msg}. Se ainda não tem conta, use "Criar conta".`);
+    // Mesmo em erro, remover modal para não bloquear a UI
+    document.querySelector('#player-auth-modal')?.classList.remove('visible');
+  } finally {
+    if (loginBtn) loginBtn.disabled = false;
+    if (registerBtn) registerBtn.disabled = false;
   }
 }
 
 function startVersus(opts) {
-  const { isBot = true } = opts;
+  const mode = opts.mode || (opts.isBot === false ? 'online' : 'bot');
+  const isBot = mode !== 'online';
+  const onlineInfo = opts.online || null;
   app.lastVersusSettings = opts;
 
   let champion1;
   let champion2;
-  if (isBot) {
-    champion1 = app.champions.find(c => c.alias === $("#arena-p1-champion").value) || app.champions[0];
-    champion2 = app.champions.find(c => c.alias === $("#arena-bot-champion").value) || app.champions[1];
+  if (mode === 'online') {
+    champion1 = opts.champion
+      || app.champions.find(c => c.alias === $("#arena-p1-champion")?.value)
+      || app.champions[0];
+    champion2 = opts.champion2
+      || app.champions.find(c => c.alias === onlineInfo?.opponentChampion)
+      || app.champions[1]
+      || app.champions[0];
   } else {
     champion1 = app.champions.find(c => c.alias === $("#arena-p1-champion").value) || app.champions[0];
-    champion2 = app.champions[1];
+    champion2 = app.champions.find(c => c.alias === $("#arena-bot-champion").value) || app.champions[1];
   }
 
-  const botDifficulty = $("#arena-bot-difficulty").value;
-  const powerupsEnabled = $("#arena-powerups-enabled").checked;
-  const abilitiesEnabled = $("#arena-abilities-enabled") ? $("#arena-abilities-enabled").checked : true;
+  const botDifficulty = $("#arena-bot-difficulty")?.value || 'normal';
+  const powerupsEnabled = !!$("#arena-powerups-enabled")?.checked;
+  const abilitiesEnabled = mode === 'online'
+    ? onlineInfo?.settings?.abilities !== false
+    : ($("#arena-abilities-enabled") ? $("#arena-abilities-enabled").checked : true);
   const rng = makeRng((Date.now() ^ (Math.random() * 0xffffffff)) >>> 0);
 
   // DESTROY old scene/input if they exist (cleanup from previous mode)
@@ -307,10 +743,14 @@ function startVersus(opts) {
     try { oldCanvas.onmousemove = null; } catch {}
     try { oldCanvas.oncontextmenu = null; } catch {}
     try { oldCanvas.onwheel = null; } catch {}
-    // Force WebGL context disposal
-    try { oldCanvas.getContext("webgl")?.dispose(); } catch {}
-    try { oldCanvas.getContext("webgl2")?.dispose(); } catch {}
-    // Null out the dom element completely
+    // Force WebGL context disposal - try both webgl and webgl2
+    try { 
+      const gl = oldCanvas.getContext("webgl") || oldCanvas.getContext("webgl2");
+      if (gl) {
+        const ext = gl.getExtension('WEBGL_lose_context');
+        if (ext) ext.loseContext();
+      }
+    } catch {}
     try { oldCanvas.parentNode.removeChild(oldCanvas); } catch {}
   }
   // DESTROY old scene/input if they exist (cleanup from previous mode)
@@ -340,6 +780,7 @@ function startVersus(opts) {
   app.input = new Input(app.scene.renderer.domElement, {
     toWorld: (x, y) => app.scene.clientToGround(x, y),
   }, config.combat().cameraLocked);
+  window.__hudScene = app.scene;
   // Reset cameraLocked to default for new game session
   // Ensures each new Arena/Drill game starts with predictable camera state
   config.patch("combat", { cameraLocked: true });
@@ -352,25 +793,68 @@ function startVersus(opts) {
   scene.setArena(ARENA);
   input.reset();
 
-  const drill = buildVersusDrill(champion1, champion2, isBot, botDifficulty, powerupsEnabled, abilitiesEnabled, rng, app.champions);
-
-  const run = drill.create({
-    champion: champion1,
-    level: { index: 1, params: {} },
-    rng,
-    champions: app.champions,
-  });
-  if ("onMoveMarker" in run) {
+  let drill = null;
+  let run;
+  if (mode === 'online') {
+    const info = onlineInfo || app.online || {};
+    run = new OnlineVersusDrill({
+      champion: champion1,
+      champion2,
+      role: info.role === 'p2' ? 'p2' : 'p1',
+      isHost: info.host ?? info.role !== 'p2',
+      serverAuthoritative: info.serverAuthoritative === true,
+      abilitiesEnabled,
+      rng,
+      champions: app.champions,
+    });
+    console.log('[DEBUG] OnlineVersusDrill criado', {
+      role: run.role,
+      serverAuthoritative: run.serverAuthoritative,
+      isHost: run.isHost,
+      champion: champion1?.alias,
+      champion2: champion2?.alias,
+    });
     run.onMoveMarker = (x, y, color) => scene.showMoveMarker(x, y, color);
+    run.onNetInput = (payload) => {
+      const infoNow = app.online;
+      if (!infoNow || !app.socket?.connected) return;
+      app.socket.emit('player-input', {
+        roomCode: infoNow.roomCode,
+        role: infoNow.role,
+        input: payload,
+        timestamp: Date.now(),
+      });
+    };
+    // No modo server-authoritative o servidor envia o estado para ambos;
+    // o host não precisa (e não deve) enviar state-sync.
+    if (!run.serverAuthoritative) {
+      run.onSnapshot = (state) => {
+        const infoNow = app.online;
+        if (!infoNow || !app.socket?.connected) return;
+        app.socket.emit('state-sync', {
+          roomCode: infoNow.roomCode,
+          role: infoNow.role,
+          state,
+        });
+      };
+    }
+  } else {
+    drill = buildVersusDrill(champion1, champion2, isBot, botDifficulty, powerupsEnabled, abilitiesEnabled, rng, app.champions);
+    run = drill.create({
+      champion: champion1,
+      level: { index: 1, params: {} },
+      rng,
+      champions: app.champions,
+    });
+    if ("onMoveMarker" in run) {
+      run.onMoveMarker = (x, y, color) => scene.showMoveMarker(x, y, color);
+    }
   }
 
   const loop = new Loop(
     (dt) => {
       try { run.update(dt, input); } catch (e) { console.error("versus update error", e, e.stack); }
-      if (run.finished && app.session && !app.session.ending) {
-        app.session.ending = true;
-        finishVersus(run);
-      }
+      maybeFinishSession();
     },
     () => {
       const now = performance.now();
@@ -404,6 +888,15 @@ function startVersus(opts) {
           if (p && p.buffRangeTimer > 0) {
             chips.push(`<div class="powerup-chip"><span class="powerup-icon">🎯</span><span class="powerup-name">Alcance</span><span class="powerup-timer">${Math.ceil(p.buffRangeTimer)}s</span></div>`);
           }
+          if (p && p.buffVampTimer > 0) {
+            chips.push(`<div class="powerup-chip"><span class="powerup-icon">⚔️🩸</span><span class="powerup-name">Vampirismo</span><span class="powerup-timer">${Math.ceil(p.buffVampTimer)}s</span></div>`);
+          }
+          if (p && p.debuffAttackSpeedTimer > 0) {
+            chips.push(`<div class="powerup-chip is-debuff"><span class="powerup-icon">🏹↓</span><span class="powerup-name">Vel. Ataque</span><span class="powerup-timer">${Math.ceil(p.debuffAttackSpeedTimer)}s</span></div>`);
+          }
+          if (p && p.debuffMoveSpeedTimer > 0) {
+            chips.push(`<div class="powerup-chip is-debuff"><span class="powerup-icon">👟↓</span><span class="powerup-name">Vel. Mov.</span><span class="powerup-timer">${Math.ceil(p.debuffMoveSpeedTimer)}s</span></div>`);
+          }
           puContainer.innerHTML = chips.length ? chips.join("") : "";
         }
       } catch {}
@@ -412,20 +905,36 @@ function startVersus(opts) {
     }
   );
 
-  app.session = { drill, level: { index: 1 }, run, scene, input, loop, ending: false, startedAt: performance.now() };
+  app.session = {
+    drill,
+    level: { index: 1 },
+    run,
+    scene,
+    input,
+    loop,
+    ending: false,
+    startedAt: performance.now(),
+    online: mode === 'online',
+    onlineInfo: onlineInfo || (mode === 'online' ? app.online : null),
+  };
   app.sessionPaused = false;
   $("#pause-overlay").classList.remove("visible");
   gameState.session = app.session;
   lastFrame = performance.now();
 
   showScreen("arena");  // ← ADICIONADO: Ativa a screen do arena
+  $("#hud-attributes")?.classList.remove("is-open");
   document.body.classList.add("arena-mode");
 
   const exitBtn = $("#arena-exit");
   if (exitBtn) exitBtn.textContent = "⏸ Pause";
 
-  $("#hud-drill-name").textContent = "Versus — Bot";
+  $("#hud-drill-name").textContent = mode === 'online'
+    ? `Online — vs ${onlineInfo?.opponentName || 'Oponente'}`
+    : "Versus — Bot";
   $("#hud-drill-level").textContent = "1 vs 1";
+  const enemyLabel = $("#arena-score-enemy-label");
+  if (enemyLabel) enemyLabel.textContent = mode === 'online' ? "Oponente" : "Bot";
   $("#global-hud").style.display = "block";
   // Esconder o botão "Sair" do HUD global na arena — a arena usa seu próprio Pause
   const drillExitOverlay = $("#drill-info-overlay-global");
@@ -440,16 +949,76 @@ function startVersus(opts) {
 }
 
 async function boot() {
-  const response = await fetch("./src/data/champions.json");
-  const data = await response.json();
-  app.rawChampions = data.champions;
+  // Fonte da verdade: game-server (config, campeões, treinos persistidos).
+  // Fallback offline: config/campeões/levels estáticos do client.
+  app.rawChampions = [];
+  let serverAvailable = false;
+  let remoteTrainings = null;
+  let remoteTuning = null;
+  try {
+    const { api, available } = await import("./api.js");
+    serverAvailable = await available();
+    if (serverAvailable) {
+      // Config global primeiro: overrides de campeão/arena dependem dela.
+      try {
+        const remote = await api.config();
+        if (remote?.web) {
+          config.loadRemote(remote.web);
+          console.log("[Main] config do servidor aplicada");
+        }
+        if (remote?.tuning) remoteTuning = remote.tuning;
+      } catch (e) { console.warn("[Main] config do servidor indisponível:", e.message); }
+      try {
+        const remote = await api.champions();
+        for (const c of remote) if (c.data) app.rawChampions.push(c.data);
+        if (app.rawChampions.length) console.log(`[Main] ${app.rawChampions.length} campeões do servidor`);
+      } catch (e) { console.warn("[Main] campeões do servidor indisponíveis:", e.message); }
+      try {
+        const list = await api.trainings();
+        if (list?.length) {
+          remoteTrainings = { trainings: {} };
+          for (const t of list) remoteTrainings.trainings[t.key] = t;
+          console.log(`[Main] ${list.length} treinos do servidor`);
+        }
+      } catch (e) { console.warn("[Main] treinos do servidor indisponíveis:", e.message); }
+    }
+  } catch (e) { console.warn("[Main] servidor indisponível, fallback local:", e.message); }
+
+  if (!app.rawChampions.length) {
+    const championFiles = ["./Ahri.js", "./Carry.js", "./Gunner.js", "./Dummy.js"];
+    for (const file of championFiles) {
+      try {
+        const module = await import(`./champions/${file}`);
+        const champName = Object.keys(module).find((k) => k !== "default");
+        if (champName && module[champName]) app.rawChampions.push(module[champName]);
+      } catch (err) { console.warn(`Falha ao carregar campeão ${file}:`, err); }
+    }
+  }
   app.champions = applyChampionOverrides(structuredClone(app.rawChampions));
 
+  // Pré-carrega modelos no factory (suporta ambos formatos: .js legacy ou .engine.json)
   try {
-    const sgResponse = await fetch("./src/data/kitingVersus-levels.json");
-    if (sgResponse.ok) app.kitingVersus = await sgResponse.json();
+    const { preloadChampions } = await import("./champions/index.js");
+    preloadChampions(app.champions);
+    const { getCacheInfo } = await import("./engine/champion-factory.js");
+    console.log("[Main] Modelos pré-carregados:", getCacheInfo());
   } catch (err) {
-    console.warn("Snapshot do Skill Gap indisponível; usando níveis locais.", err);
+    console.warn("Falha no pré-carregamento:", err);
+  }
+
+  app.kitingVersus = remoteTrainings;
+  if (!app.kitingVersus) {
+    try {
+      const sgResponse = await fetch("./src/data/kitingVersus-levels.json");
+      if (sgResponse.ok) app.kitingVersus = await sgResponse.json();
+    } catch (err) {
+      console.warn("Snapshot do Skill Gap indisponível; usando níveis locais.", err);
+    }
+  }
+
+  // Overrides de balanceamento (aba Tuning) vêm do servidor quando existem.
+  if (remoteTuning) {
+    try { importOverrides(JSON.stringify(remoteTuning)); } catch {}
   }
 
   syncArena();
@@ -472,9 +1041,25 @@ async function boot() {
   bindGlobalEvents();
   bindArenaEvents();
   bindAdminLoginEvents();
-  initSocket();
+  // O socket é usado apenas pelo matchmaking online (desativado no client hoje);
+  // não abre conexão quando o servidor está offline.
+  if (serverAvailable) initSocket().catch(() => {});
 
   app.admin = createAdmin({ app, onApply: applyConfig });
+
+  // Progresso logado: servidor é a fonte da verdade. Depois de mesclar,
+  // recalcula níveis liberados e redesenha o menu.
+  if (serverAvailable) {
+    store.syncFromServer().then((r) => {
+      if (r?.synced) {
+        store.reconcileUnlocks(app.drills);
+        renderMenu();
+      }
+    }).catch(() => {});
+  }
+
+  // Estado inicial consistente (aba ativa, dataset usado pelo tema/header).
+  showScreen("menu");
 }
 
 function rebuildDrills() {
@@ -489,19 +1074,35 @@ function applyConfig() {
   if (app.scene) app.scene.setCameraConfig({ ...config.camera(), pitch: config.combat().cameraPitch });
   buildChampionSelect();
   renderMenu();
+  // Tuning é dado de servidor quando o admin está autenticado nele.
+  // Debounce: o painel aplica a cada campo editado.
+  clearTimeout(configSyncTimer);
+  configSyncTimer = setTimeout(() => {
+    import("./api.js").then(({ getAdminToken, saveConfig }) => {
+      if (!getAdminToken()) return;
+      saveConfig({ web: config.state, tuning: loadOverrides() }).catch((err) => banner(`Config não salva no servidor: ${err.message}`, "bad"));
+    }).catch(() => {});
+  }, 600);
 }
 
 export function showScreen(id) {
   document.querySelectorAll(".screen").forEach((s) => s.classList.remove("is-active"));
-  $(`#screen-${id}`).classList.add("is-active");
+  const screen = $(`#screen-${id}`);
+  if (screen) screen.classList.add("is-active");
+  document.body.dataset.screen = id;
+  document.body.classList.toggle("is-ingame", id === "drill" || id === "arena");
+  document.querySelectorAll(".main-nav .nav-tab").forEach((tab) => {
+    tab.classList.toggle("is-active", tab.dataset.nav === id);
+  });
   // Hide global HUD when leaving drill/arena screens
-  if (id === "menu" || id === "arena-lobby" || id === "arena-setup" || id === "stats" || id === "admin-login" || id === "admin") {
+  if (id === "menu" || id === "champions" || id === "arena-lobby" || id === "arena-setup" || id === "stats" || id === "admin-login" || id === "admin") {
     $("#global-hud").style.display = "none";
   }
 }
 
 function buildChampionSelect() {
   const select = $("#champion-select");
+  if (!select) return;
   select.innerHTML = "";
   for (const champion of app.champions) {
     const option = document.createElement("option");
@@ -516,12 +1117,167 @@ function buildChampionSelect() {
   }
   select.onchange = () => {
     store.setChampion(select.value);
+    renderChampionPicker();
     renderMenu();
   };
+  renderChampionPicker();
 }
 
 function championByAlias(alias) {
   return app.champions.find((c) => c.alias === alias) || app.champions[0];
+}
+
+function championInitials(name) {
+  return String(name || "?").replace(/[^A-Za-z0-9]/g, "").slice(0, 2).toUpperCase() || "?";
+}
+
+function championImageSrc(alias) {
+  return `./assets/champions/${encodeURIComponent(alias || "")}.png`;
+}
+
+/** Preenche um avatar (span/div) com a foto do campeão e fallback nas iniciais. */
+function setChampionAvatar(el, champ) {
+  if (!el) return;
+  const initials = championInitials(champ?.name || champ?.alias);
+  if (!champ?.alias) { el.textContent = initials; return; }
+  el.innerHTML = "";
+  const img = document.createElement("img");
+  img.alt = "";
+  img.loading = "lazy";
+  img.decoding = "async";
+  img.src = championImageSrc(champ.alias);
+  img.addEventListener("error", () => {
+    img.remove();
+    el.textContent = initials;
+  }, { once: true });
+  el.appendChild(img);
+}
+
+function championAvatarNode(champ) {
+  const avatar = document.createElement("span");
+  avatar.className = "champ-avatar";
+  setChampionAvatar(avatar, champ);
+  return avatar;
+}
+
+function championRole(champ) {
+  const roles = Array.isArray(champ?.roles) ? champ.roles.filter(Boolean) : [];
+  if (roles.length) return roles.join(" / ");
+  return champ?.stats?.isMelee ? "Corpo a corpo" : "Ataque à distância";
+}
+
+function updateHeaderChampion() {
+  const champ = championByAlias(store.champion());
+  if (!champ) return;
+  const init = $("#header-champ-init");
+  const name = $("#header-champ-name");
+  setChampionAvatar(init, champ);
+  if (name) name.textContent = champ.name;
+}
+
+function renderChampionPreview(champ) {
+  if (!champ) return;
+  const role = $("#prev-role");
+  const name = $("#prev-name");
+  const desc = $("#prev-desc");
+  if (role) role.textContent = championRole(champ);
+  if (name) name.textContent = champ.name;
+  const art = $("#prev-art");
+  if (art && champ.alias) {
+    art.src = championImageSrc(champ.alias);
+    art.alt = `Arte de ${champ.name}`;
+  }
+  if (desc) {
+    const s = champ.stats || {};
+    const parts = [];
+    if (champ.title) parts.push(champ.title);
+    if (s.health) parts.push(`${Math.round(s.health)} de vida`);
+    if (s.attackDamage) parts.push(`${Math.round(s.attackDamage)} de dano de ataque`);
+    if (s.attackRange) parts.push(`${Math.round(s.attackRange)} de alcance`);
+    desc.textContent = parts.length
+      ? `${champ.name} — ${parts.join(", ")}.`
+      : "Campeão pronto para treinos e Arena.";
+  }
+  const spellBySlot = new Map((champ.spells || []).map((spell) => [spell.slot, spell.name]));
+  for (const slot of ["Q", "W", "E", "R"]) {
+    const el = $(`#prev-${slot.toLowerCase()}`);
+    if (el) el.textContent = spellBySlot.get(slot) || "—";
+  }
+  const statsEl = $("#prev-stats");
+  if (statsEl) {
+    const s = champ.stats || {};
+    const rows = [
+      ["Vida", Math.round(s.health || 0)],
+      ["Dano", Math.round(s.attackDamage || 0)],
+      ["Alcance", Math.round(s.attackRange || 0)],
+      ["Vel. mov.", Math.round(s.movementSpeed || 0)],
+    ];
+    statsEl.replaceChildren(...rows.map(([label, value]) => {
+      const row = document.createElement("div");
+      row.className = "preview-stat";
+      const key = document.createElement("span");
+      key.textContent = label;
+      const val = document.createElement("strong");
+      val.textContent = String(value);
+      row.append(key, val);
+      return row;
+    }));
+  }
+  const confirm = $("#confirm-champion");
+  if (confirm) confirm.textContent = `CONFIRMAR ${String(champ.name).toUpperCase()}`;
+}
+
+function renderChampionPicker() {
+  const grid = $("#champ-grid");
+  if (!grid) { updateHeaderChampion(); return; }
+  const query = ($("#champ-search")?.value || "").trim().toLowerCase();
+  const selected = store.champion();
+  const list = app.champions.filter((c) =>
+    String(c.name || c.alias).toLowerCase().includes(query),
+  );
+
+  grid.replaceChildren();
+  if (!list.length) {
+    const empty = document.createElement("p");
+    empty.className = "empty-state";
+    empty.textContent = "Nenhum campeão encontrado.";
+    grid.appendChild(empty);
+  }
+  for (const champ of list) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `champ-item${champ.alias === selected ? " is-selected" : ""}`;
+    const avatar = championAvatarNode(champ);
+    const label = document.createElement("span");
+    label.className = "champ-name";
+    label.textContent = champ.name;
+    btn.append(avatar, label);
+    btn.addEventListener("click", () => selectChampion(champ.alias));
+    grid.appendChild(btn);
+  }
+
+  const count = $("#champ-count");
+  if (count) count.textContent = `${list.length} ${list.length === 1 ? "campeão" : "campeões"}`;
+  renderChampionPreview(championByAlias(selected));
+  updateHeaderChampion();
+}
+
+function selectChampion(alias) {
+  if (!app.champions.some((c) => c.alias === alias)) return;
+  store.setChampion(alias);
+  const select = $("#champion-select");
+  if (select) select.value = alias;
+  renderChampionPicker();
+  renderMenu();
+}
+
+let championSelectReturn = "menu";
+
+function navigateTo(id, returnTo = "menu") {
+  if (id === "menu") { renderMenu(); showScreen("menu"); return; }
+  if (id === "champions") { championSelectReturn = returnTo; renderChampionPicker(); showScreen("champions"); return; }
+  if (id === "arena-setup") { renderArenaSetup(); showScreen("arena-setup"); return; }
+  if (id === "stats") { renderStats(); showScreen("stats"); }
 }
 
 export function renderMenu() {
@@ -587,15 +1343,34 @@ function renderDrillCard(drill) {
   }
 
   const footer = document.createElement("div");
-  footer.className = "stat-row";
-  footer.innerHTML = `<span>Melhor pontuação</span><span>${best}</span>`;
+  footer.className = "drill-card-footer";
+  const recordEl = document.createElement("span");
+  recordEl.innerHTML = `Recorde <strong>${best}</strong>`;
+  footer.appendChild(recordEl);
+
+  const startIndex = Math.min(unlocked, drill.levels.length);
+  const playBtn = document.createElement("button");
+  playBtn.type = "button";
+  playBtn.className = "btn-play-card";
+  playBtn.textContent = `Iniciar Nível ${startIndex}`;
+  playBtn.addEventListener("click", () => {
+    const freshDrill = app.byId.get(drill.id) || drill;
+    const freshLevel = freshDrill.levels.find((lv) => Number(lv.index) === Number(startIndex)) || freshDrill.levels[0];
+    if (freshLevel) startDrill(freshDrill, freshLevel);
+  });
+  footer.appendChild(playBtn);
+
   card.appendChild(footer);
 
   return card;
 }
 
 function renderSideChampion() {
-  const champion = championByAlias(store.champion());
+  // Store pode apontar para um campeão cujo payload veio sem stats (ex: Carry
+  // antigo no banco). Cai para o primeiro com stats válidos.
+  let champion = championByAlias(store.champion());
+  if (!champion?.stats) champion = app.champions.find(c => c?.stats) || app.champions[0];
+  if (!champion?.stats) return; // sem campeões carregados, não quebra o boot
   const s = champion.stats;
   const box = $("#side-champion");
   box.innerHTML = `
@@ -603,7 +1378,7 @@ function renderSideChampion() {
          onerror="this.style.visibility='hidden'" />
     <div>
       <div class="name">${champion.name}</div>
-      <div class="meta">${champion.title}</div>
+      <div class="meta">${champion.title || championRole(champion)}</div>
     </div>
   `;
 
@@ -661,6 +1436,8 @@ function startDrill(drill, level) {
 
   // Show screen FIRST so container has dimensions
   showScreen("drill");
+  // Painel de atributos mobile começa fechado em cada treino.
+  $("#hud-attributes")?.classList.remove("is-open");
 
   // DESTROY old scene/input if they exist (cleanup from previous mode)
   // Remove old canvas/WebGL context para evitar acumulação de contexts (Chrome ~16 limit)
@@ -696,6 +1473,7 @@ function startDrill(drill, level) {
   app.input = new Input(app.scene.renderer.domElement, {
     toWorld: (x, y) => app.scene.clientToGround(x, y),
   }, config.combat().cameraLocked);
+  window.__hudScene = app.scene;
   // Reset cameraLocked to default for new game session
   config.patch("combat", { cameraLocked: true });
   const scene = app.scene;
@@ -781,6 +1559,7 @@ function finishDrill() {
 
 function abortDrill() {
   if (!app.session) return;
+  if (app.session.online) leaveOnlineSession();
   if (app.session.input) app.session.input.destroy();
   app.session.loop.stop();
   app.sessionPaused = false;
@@ -983,6 +1762,42 @@ function renderStats() {
 }
 
 function bindGlobalEvents() {
+  document.querySelectorAll(".main-nav .nav-tab").forEach((tab) => {
+    tab.addEventListener("click", () => navigateTo(tab.dataset.nav));
+  });
+  $("#header-champ-pill")?.addEventListener("click", () => navigateTo("champions"));
+  $("#side-open-champions")?.addEventListener("click", () => navigateTo("champions"));
+  $("#arena-open-champions")?.addEventListener("click", () => navigateTo("champions", "arena-setup"));
+  $("#champ-search")?.addEventListener("input", () => renderChampionPicker());
+  $("#confirm-champion")?.addEventListener("click", () => {
+    const returnTo = championSelectReturn;
+    championSelectReturn = "menu";
+    if (returnTo === "arena-setup") {
+      const select = $("#arena-p1-champion");
+      if (select) select.value = store.champion();
+      updateArenaPlayerCard();
+      showScreen("arena-setup");
+      return;
+    }
+    renderMenu();
+    showScreen("menu");
+  });
+
+  const helpModal = $("#help-modal");
+  $("#open-help")?.addEventListener("click", () => {
+    const serverEl = $("#help-server-url");
+    if (serverEl) {
+      import("./api.js")
+        .then(({ SERVER_URL }) => { serverEl.textContent = SERVER_URL(); })
+        .catch(() => {});
+    }
+    helpModal?.classList.add("visible");
+  });
+  $("#help-close")?.addEventListener("click", () => helpModal?.classList.remove("visible"));
+  helpModal?.addEventListener("click", (e) => {
+    if (e.target === helpModal) helpModal.classList.remove("visible");
+  });
+
   document.querySelectorAll("#drill-filters .chip").forEach((chip) => {
     chip.addEventListener("click", () => {
       document.querySelectorAll("#drill-filters .chip").forEach((c) => c.classList.remove("is-on"));
@@ -1004,7 +1819,54 @@ function bindGlobalEvents() {
       showScreen("admin");
     }
   });
+  // Login no game-server (Campeões/Progresso vêm do servidor quando logado).
+  const loginBtn = $("#open-login");
+  if (loginBtn) loginBtn.addEventListener("click", async () => {
+    try {
+      const { api, getToken } = await import("./api.js");
+      if (getToken()) {
+        if (window.confirm("Sair da conta atual?")) {
+          await api.logout();
+          loginBtn.textContent = "Entrar";
+          banner("Você saiu da conta.", "ok");
+        }
+        return;
+      }
+      openPlayerAuth({
+        message: "Entre com sua conta do servidor. Ainda não tem conta? Use \"Criar conta\".",
+      });
+    } catch (e) { banner("Servidor indisponível — jogando offline", "bad"); }
+  });
+
+  // Modais online: conta do jogador, fila e confirmação de partida.
+  // Auth modal: abrir/fechar alternando login/cadastro
+  $("#player-auth-x")?.addEventListener("click", closePlayerAuth);
+  $("#player-auth-toggle-pass")?.addEventListener("click", (ev) => {
+    const input = document.querySelector('#player-auth-password');
+    const btn = ev.currentTarget;
+    if (!input) return;
+    const showing = input.type === 'text';
+    input.type = showing ? 'password' : 'text';
+    btn.textContent = showing ? 'Mostrar' : 'Ocultar';
+  });
+  $("#player-auth-form")?.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    submitPlayerAuth(false);
+  });
+  $("#player-auth-register")?.addEventListener("click", () => submitPlayerAuth(true));
+  $("#player-auth-cancel")?.addEventListener("click", closePlayerAuth);
+  $("#online-queue-cancel")?.addEventListener("click", cancelOnlineQueue);
+  $("#online-match-confirm")?.addEventListener("click", confirmOnlineMatch);
+  $("#online-match-cancel")?.addEventListener("click", cancelOnlineQueue);
   $("#admin-close").addEventListener("click", () => showScreen("menu"));
+  $("#admin-password-toggle")?.addEventListener("click", (ev) => {
+    const input = document.querySelector('#admin-password');
+    const btn = ev.currentTarget;
+    if (!input) return;
+    const showing = input.type === 'text';
+    input.type = showing ? 'password' : 'text';
+    btn.textContent = showing ? 'Mostrar' : 'Ocultar';
+  });
   $("#stats-close").addEventListener("click", () => showScreen("menu"));
   $("#stats-reset").addEventListener("click", () => {
     if (confirm("Apagar todo o progresso salvo neste navegador?")) {
@@ -1014,6 +1876,26 @@ function bindGlobalEvents() {
       showScreen("menu");
     }
   });
+
+  // Mobile: toggle de atributos + fullscreen + ataque (cluster Wild Rift).
+  $("#mobile-attrs-toggle")?.addEventListener("click", () => {
+    $("#hud-attributes")?.classList.toggle("is-open");
+  });
+  $("#mobile-fullscreen")?.addEventListener("click", async () => {
+    try {
+      const el = document.documentElement;
+      if (document.fullscreenElement) {
+        try { screen.orientation?.unlock?.(); } catch {}
+        await document.exitFullscreen();
+      } else if (el.requestFullscreen) {
+        await el.requestFullscreen();
+        // Celular: jogo foi desenhado para paisagem.
+        try { await screen.orientation?.lock?.("landscape"); } catch {}
+      }
+    } catch {}
+  });
+  // O ataque básico mobile é controlado em src/ui/hud.js (bindAttackButton):
+  // toque = alvo mais próximo; arrastar = seleção manual; sem auto-perseguição.
 
   ["#hud-stats", "#arena-hud-stats"].forEach((sel) => {
     const el = document.querySelector(sel);
@@ -1111,6 +1993,46 @@ function bindGlobalEvents() {
   });
 }
 
+let arenaMode = "bot";
+
+function setArenaMode(mode) {
+  arenaMode = mode === "pvp" ? "pvp" : "bot";
+  const isBot = arenaMode === "bot";
+  $("#arena-mode-bot")?.classList.toggle("is-active", isBot);
+  $("#arena-mode-pvp")?.classList.toggle("is-active", !isBot);
+  const botConfig = $("#enemy-bot-config");
+  const pvpConfig = $("#enemy-pvp-config");
+  if (botConfig) botConfig.style.display = isBot ? "" : "none";
+  if (pvpConfig) pvpConfig.style.display = isBot ? "none" : "block";
+  const startBot = $("#arena-start-bot");
+  const startOnline = $("#arena-start-online");
+  if (startBot) startBot.style.display = isBot ? "" : "none";
+  if (startOnline) startOnline.style.display = isBot ? "none" : "";
+  const note = $("#arena-mode-note");
+  if (note) {
+    note.textContent = isBot
+      ? "Partida contra bot: simulação local."
+      : "Partida online: simulação autoritativa no game-server.";
+  }
+}
+
+function updateArenaPlayerCard() {
+  const p1Select = $("#arena-p1-champion");
+  const champ = championByAlias(p1Select?.value || store.champion());
+  if (!champ) return;
+  const name = $("#arena-player-name");
+  const init = $("#arena-player-init");
+  if (name) name.textContent = champ.name;
+  setChampionAvatar(init, champ);
+}
+
+function updateArenaBotCard() {
+  const botSelect = $("#arena-bot-champion");
+  const champ = championByAlias(botSelect?.value);
+  if (!champ) return;
+  setChampionAvatar($("#arena-bot-init"), champ);
+}
+
 function bindArenaEvents() {
   const openArenaBtn = $("#open-arena");
   if (openArenaBtn) openArenaBtn.addEventListener("click", () => {
@@ -1129,8 +2051,7 @@ function bindArenaEvents() {
   
   const startOnlineBtn = $("#arena-start-online");
   if (startOnlineBtn) startOnlineBtn.addEventListener("click", () => {
-    // Online removed; start local versus instead.
-    startVersus({ isBot: true, mode: 'bot' });
+    startOnlineQueue();
   });
   
   const exitBtn = $("#arena-exit");
@@ -1155,8 +2076,7 @@ function bindArenaEvents() {
   const rematchBtn = $("#arena-result-modal .modal-rematch");
   if (rematchBtn) rematchBtn.addEventListener("click", () => {
     hideArenaResultModal();
-    const lastSettings = app.lastVersusSettings || { isBot: true };
-    startVersus(lastSettings);
+    rematchLastVersus();
   });
   
   const menuBtn = $("#arena-result-modal .modal-menu");
@@ -1170,10 +2090,7 @@ function bindArenaEvents() {
   const arenaResultsRematch = $("#arena-results-rematch");
   if (arenaResultsRematch) {
     arenaResultsRematch.addEventListener("click", () => {
-      const lastSettings = app.lastVersusSettings || { isBot: true };
-      renderMenu();
-      showScreen("menu");
-      startVersus(lastSettings);
+      rematchLastVersus();
     });
   }
   const arenaResultsMenu = $("#arena-results-menu");
@@ -1185,30 +2102,44 @@ function bindArenaEvents() {
       if (drillExitOverlay) drillExitOverlay.style.display = "";
     });
   }
+
+  $("#arena-mode-bot")?.addEventListener("click", () => setArenaMode("bot"));
+  $("#arena-mode-pvp")?.addEventListener("click", () => setArenaMode("pvp"));
+  setArenaMode(arenaMode);
 }
 
 function renderArenaSetup() {
   const mainChampion = store.champion();
   
   const botSelect = $("#arena-bot-champion");
-  botSelect.innerHTML = "";
-  for (const champion of app.champions) {
-    const option = document.createElement("option");
-    option.value = champion.alias;
-    option.textContent = champion.name;
-    botSelect.appendChild(option);
+  if (botSelect) {
+    botSelect.innerHTML = "";
+    for (const champion of app.champions) {
+      const option = document.createElement("option");
+      option.value = champion.alias;
+      option.textContent = champion.name;
+      botSelect.appendChild(option);
+    }
+    botSelect.value = app.champions[1]?.alias || app.champions[0].alias;
+    botSelect.onchange = () => updateArenaBotCard();
+    updateArenaBotCard();
   }
-  botSelect.value = app.champions[1]?.alias || app.champions[0].alias;
   
   const p1Select = $("#arena-p1-champion");
-  p1Select.innerHTML = "";
-  for (const champion of app.champions) {
-    const o1 = document.createElement("option");
-    o1.value = champion.alias;
-    o1.textContent = champion.name;
-    p1Select.appendChild(o1);
+  if (p1Select) {
+    p1Select.innerHTML = "";
+    for (const champion of app.champions) {
+      const o1 = document.createElement("option");
+      o1.value = champion.alias;
+      o1.textContent = champion.name;
+      p1Select.appendChild(o1);
+    }
+    p1Select.value = mainChampion;
+    p1Select.onchange = () => updateArenaPlayerCard();
+    updateArenaPlayerCard();
   }
-  p1Select.value = mainChampion;
+
+  setArenaMode(arenaMode);
 }
 
 function startArena(opts) {
@@ -1217,6 +2148,20 @@ function startArena(opts) {
 
 function finishVersus(run) {
   if (!app.session) return;
+  const wasOnline = !!app.session.online;
+  const onlineInfo = app.session.onlineInfo || app.online;
+  app.sessionPaused = false;
+  $("#pause-overlay")?.classList.remove("visible");
+  if (wasOnline) {
+    const localRole = run.localRole || onlineInfo?.role || 'p1';
+    let winnerRole = null;
+    if (run.outcome === 'victory') winnerRole = localRole;
+    else if (run.outcome === 'defeat') winnerRole = localRole === 'p1' ? 'p2' : 'p1';
+    try {
+      if (app.socket?.connected && !app.online?.ended) app.socket.emit('match-end', { winnerRole });
+    } catch {}
+    resetOnlineFlow();
+  }
   if (app.session.input) app.session.input.destroy();
   const { loop } = app.session;
   try { loop.stop(); } catch {}
@@ -1246,6 +2191,8 @@ function showArenaResults(run) {
   if (scoreEl) scoreEl.textContent = `${result.stats.playerKills ?? 0} x ${result.stats.botKills ?? 0}`;
   if (verdictEl) verdictEl.textContent = result.verdict;
   if (medalEl) medalEl.textContent = result.stats.playerKills >= result.stats.botKills ? "🏆" : "💀";
+  const modeEl = $("#arena-results-mode");
+  if (modeEl) modeEl.textContent = run.online ? "Arena Online" : "Arena";
 
   if (detailsEl) {
     detailsEl.innerHTML = result.breakdown
@@ -1264,8 +2211,27 @@ function showArenaResults(run) {
   showScreen("arena-results");
 }
 
+function leaveOnlineSession() {
+  try {
+    if (app.socket?.connected) app.socket.emit('cancel-match');
+  } catch {}
+  resetOnlineFlow();
+}
+
+function rematchLastVersus() {
+  const last = app.lastVersusSettings || { isBot: true, mode: 'bot' };
+  if (last.mode === 'online') {
+    renderArenaSetup();
+    showScreen('arena-setup');
+    startOnlineQueue();
+    return;
+  }
+  startVersus(last);
+}
+
 function abortVersus() {
   if (!app.session) return;
+  if (app.session.online) leaveOnlineSession();
   if (app.session.input) app.session.input.destroy();
   app.session.loop.stop();
   app.sessionPaused = false;

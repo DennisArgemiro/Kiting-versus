@@ -10,7 +10,7 @@ import { Projectile } from "./world.js";
 import { skillshotFromSpell } from "./skillshot.js";
 import { norm } from "../core/math.js";
 
-const ABILITY_COOLDOWNS = { Q: 4, W: 6, E: 8, R: 12 };
+const DEFAULT_COOLDOWNS = { Q: 4, W: 6, E: 8, R: 12 };
 
 /** Resolve um ataque básico: melee aplica dano direto; ranged dispara projétil. */
 export function resolveAttack(unit, world, target, onLanded) {
@@ -18,11 +18,26 @@ export function resolveAttack(unit, world, target, onLanded) {
     onLanded?.(null);
     return;
   }
+  // Crítico + dano final (o takeDamage aplica armor/MR).
+  const critMult = typeof unit.rollCrit === "function" ? unit.rollCrit() : 1;
+  const damage = unit.attackDamage * critMult;
+  // Lifesteal: itens + buff temporário de Vampirismo curam parte do dano do AA.
+  const healFromLifesteal = (dealt) => {
+    const ls = (unit.lifesteal || 0) + (unit.buffVampTimer > 0 ? (unit.buffVamp || 0) : 0);
+    if (ls > 0) unit.hp = Math.min(unit.maxHp, unit.hp + dealt * ls);
+  };
+  // Passiva de item (ex: Lâmina do Falcão onHitBurn) — dano extra mágico.
+  const passiveBurn = (unit.items || []).reduce((acc, it) => {
+    const eff = it?.passive?.effect;
+    return (eff && eff.damage) ? acc + eff.damage : acc;
+  }, 0);
   if (unit.isMelee) {
-    target.takeDamage(unit.attackDamage, world.time, unit);
+    target.takeDamage(damage, world.time, unit, "PHYSICAL_DAMAGE");
+    if (passiveBurn > 0) target.takeDamage(passiveBurn, world.time, unit, "MAGIC_DAMAGE");
+    healFromLifesteal(damage);
     world.effect("text", target.x, target.y - unit.radius, {
-      text: `-${Math.round(unit.attackDamage)}`,
-      color: "#ffd27a",
+      text: `${critMult > 1 ? "CRIT " : ""}-${Math.round(damage)}`,
+      color: critMult > 1 ? "#ff9f43" : "#ffd27a",
       duration: 0.75,
     });
     onLanded?.(target);
@@ -38,9 +53,12 @@ export function resolveAttack(unit, world, target, onLanded) {
       dirX: d.x,
       dirY: d.y,
       speed: unit.projectileSpeed,
-      damage: unit.attackDamage,
+      damage,
+      target, // homing frágil: persegue o alvo; fizzle se ele morrer
       owner: unit,
       team: unit.team,
+      damageType: "PHYSICAL_DAMAGE",
+      passiveBurn,
       color: unit.team === "player" ? "#ffe08a" : "#ff9a8a",
       width: 18,
     }),
@@ -48,12 +66,23 @@ export function resolveAttack(unit, world, target, onLanded) {
   onLanded?.(target);
 }
 
+/** Has de habilidade -> multiplicador de cooldown (100 haste = 50% CD). */
+export function hasteMult(unit) {
+  const haste = unit?.abilityHaste || 0;
+  return 100 / (100 + Math.max(0, haste));
+}
+
 /** Conjura a habilidade do slot com cooldown; mirada em (aimX, aimY). */
 export function castAbility(player, slot, aimX, aimY, world) {
   const spell = player.spells.get(slot);
   if (!spell) return null;
-  const cooldown = ABILITY_COOLDOWNS[slot] ?? 6;
+  const baseCooldown = spell.cooldown ?? DEFAULT_COOLDOWNS[slot] ?? 6;
+  const cooldown = baseCooldown * hasteMult(player);
   if ((player.abilityCooldowns[slot] ?? 0) > 0) return null;
+  // Custo de mana (LoL-like): sem mana, não conjura.
+  const cost = spell.cost ?? 0;
+  if (cost > 0 && (player.mana ?? 0) < cost) return null;
+  if (cost > 0) player.mana -= cost;
 
   player.abilityCooldowns[slot] = cooldown;
   player.attackTimer = Math.max(player.attackTimer, 0.25);

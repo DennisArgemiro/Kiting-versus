@@ -23,6 +23,13 @@ export class Projectile {
 
   update(dt, units, onHit) {
     if (this.dead) return;
+    // Homing frágil (LoL-like): se há alvo designado, persegue; se o alvo morrer, o projétil fizzle.
+    if (this.target) {
+      if (!this.target.alive) { this.dead = true; return; }
+      const dx = this.target.x - this.x; const dy = this.target.y - this.y;
+      const d = Math.hypot(dx, dy) || 1;
+      this.dirX = dx / d; this.dirY = dy / d;
+    }
     const step = this.speed * dt;
     this.x += this.dirX * step;
     this.y += this.dirY * step;
@@ -30,6 +37,7 @@ export class Projectile {
 
     for (const unit of units) {
       if (!unit.alive || unit.team === this.team) continue;
+      if (this.target && unit !== this.target) continue; // homing: só acerta o alvo designado
       if (Math.hypot(unit.x - this.x, unit.y - this.y) <= unit.radius + this.width) {
         this.dead = true;
         onHit(unit, this);
@@ -153,7 +161,7 @@ export class World {
 
   onSkillshotHit(unit, shot) {
     if (!unit || !shot) return;
-    unit.takeDamage(shot.damage, this.time, shot.owner);
+    unit.takeDamage(shot.damage, this.time, shot.owner, shot.spell?.damageType || "MAGIC_DAMAGE");
     this.effect("text", unit.x, unit.y - unit.radius, {
       text: `-${Math.round(shot.damage)}`,
       color: "#ff7b86",
@@ -164,7 +172,13 @@ export class World {
 
   onProjectileHit(unit, proj) {
     if (!unit || !proj) return;
-    unit.takeDamage(proj.damage, this.time, proj.owner);
+    const owner = proj.owner;
+    unit.takeDamage(proj.damage, this.time, owner, proj.damageType || "PHYSICAL_DAMAGE");
+    if (proj.passiveBurn > 0) unit.takeDamage(proj.passiveBurn, this.time, owner, "MAGIC_DAMAGE");
+    const lifesteal = (owner?.lifesteal || 0) + (owner?.buffVampTimer > 0 ? (owner.buffVamp || 0) : 0);
+    if (owner && owner.alive && lifesteal > 0) {
+      owner.hp = Math.min(owner.maxHp, owner.hp + proj.damage * lifesteal);
+    }
     this.effect("text", unit.x, unit.y - unit.radius, {
       text: `-${Math.round(proj.damage)}`,
       color: "#ffd27a",

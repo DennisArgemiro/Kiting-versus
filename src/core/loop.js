@@ -11,7 +11,7 @@ export class Loop {
    * @param {(alpha:number)=>void} render interpolation factor in [0,1)
    * @param {number} step fixed simulation step in seconds
    */
-  constructor(update, render, step = 1 / 60) {
+  constructor(update, render, step = 1 / 120) {
     this.update = update;
     this.render = render;
     this.step = step;
@@ -45,8 +45,9 @@ export class Loop {
 
     this.accumulator += delta;
     let guard = 0;
-    // Max 6 steps per frame (100ms at 60Hz) to prevent spiral of death
-    while (this.accumulator >= this.step && guard++ < 6) {
+    // 120 Hz fixo: nenhum monitor ganha vantagem sobre outro.
+    // Max 12 steps por frame (100ms a 120Hz) contra espiral de morte.
+    while (this.accumulator >= this.step && guard++ < 12) {
       this.update(this.step);
       this.accumulator -= this.step;
     }

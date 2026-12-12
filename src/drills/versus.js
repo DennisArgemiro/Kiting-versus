@@ -2,9 +2,10 @@ import { World } from "../engine/world.js";
 import { Champion } from "../engine/unit.js";
 import { skillshotFromSpell } from "../engine/skillshot.js";
 import { applyInput } from "../engine/controls.js";
-import { makePlayer } from "../engine/factory.js";
+import { makePlayerSync as makePlayer } from "../engine/factory.js";
 import { ARENA } from "../engine/battlefield.js";
 import { castAbility, resolveAttack, tickAbilities } from "../engine/combat.js";
+import { aimPreview } from "../engine/aim.js";
 import { renderDrillScene } from "../rendering/render.js";
 import { clamp } from "../core/math.js";
 import { Carry } from "../champions/Carry.js";
@@ -125,6 +126,17 @@ export class VersusDrill {
   update(dt, input) {
     if (this.finished) return;
 
+    // Countdown inicial (mesmo contrato dos treinos/DrillBase): o HUD mostra
+    // 3-2-1 e ninguém age até zerar. Sem isso o `ready` ficava preso em 2.4
+    // para sempre na arena e o AA mobile nunca liberava.
+    if (this.ready > 0) {
+      this.ready = Math.max(0, this.ready - dt);
+      if (this.ready > 0) {
+        try { this.world.update(dt); } catch {}
+        return;
+      }
+    }
+
     this.timeLeft = Math.max(0, this.timeLeft - dt);
     if (this.timeLeft <= 0) {
       this.finished = true;
@@ -135,16 +147,16 @@ export class VersusDrill {
     // Player 1 input — mesmo caminho de input de TODOS os modos (applyInput)
     // O marcador visual é conectado externamente via this.onMoveMarker.
     if (this.player && this.player.alive) {
-      const p1Orders = applyInput(this.player, input, this.world, (x, y, color) => this.onMoveMarker?.(x, y, color));
+      const p1Orders = applyInput(this.player, input, this.world, (x, y, color) => this.onMoveMarker?.(x, y, color), dt);
       if (this.abilitiesEnabled) {
-        for (const slot of ['Q', 'W', 'E', 'R']) {
-          if (input.hit && input.hit(`Key${slot}`) && input.mouse) {
-            const mx = input.mouse.x;
-            const my = input.mouse.y;
-            if (Number.isFinite(mx) && Number.isFinite(my) && mx > 0 && my > 0 && mx < ARENA.w && my < ARENA.h) {
-              const spell = castAbility(this.player, slot, mx, my, this.world);
-              if (spell) this.metrics.casts += 1;
-            }
+        // Mira estilo LoL (hold-to-cast): segurar mostra o range na cena;
+        // soltar conjura na direção atual (mesmo caminho dos treinos).
+        const released = aimPreview.tick(input, this.player);
+        if (released) {
+          const mx = input.mouse.x; const my = input.mouse.y;
+          if (Number.isFinite(mx) && Number.isFinite(my)) {
+            const spell = castAbility(this.player, released.slot, mx, my, this.world);
+            if (spell) this.metrics.casts += 1;
           }
         }
       }

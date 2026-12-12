@@ -1,6 +1,6 @@
 import { Champion } from "../engine/unit.js";
 import { skillshotFromSpell } from "../engine/skillshot.js";
-import { makePlayer, pickSparringPartner, tuneEnemy } from "../engine/factory.js";
+import { makePlayerSync as makePlayer, pickSparringPartner, tuneEnemy } from "../engine/factory.js";
 import { ARENA } from "../engine/battlefield.js";
 import { resolveAttack, updateEnemy } from "../engine/combat.js";
 import { clamp, makeRng, unit01 } from "../core/math.js";
@@ -258,7 +258,7 @@ class KitingDrill extends DrillBase {
 
     this.tickClock(dt);
 
-    this.takeOrders(input);
+    this.takeOrders(input, { dt });
 
     this.castAbilities(input, { dt });
 
@@ -651,7 +651,7 @@ class SpacingKitingDrill extends DrillBase {
 
     this.cycleDummies(now);
 
-    this.takeOrders(input, { count: false });
+    this.takeOrders(input, { count: false, dt });
 
     const moved = Math.hypot(player.x - this.lastPos.x, player.y - this.lastPos.y) > 1;
     this.lastPos = { x: player.x, y: player.y };
@@ -865,7 +865,7 @@ class SurvivalDrill extends DrillBase {
 
     this.drainHpTick(world, player);
 
-    this.takeOrders(input);
+    this.takeOrders(input, { dt });
 
     this.castAbilities(input, { dt });
 

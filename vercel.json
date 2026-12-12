@@ -1,5 +1,5 @@
 {
-  "buildCommand": "echo 'No build step required'",
+  "buildCommand": "node tools/build-runtime-config.mjs",
   "devCommand": "node server.mjs",
   "installCommand": "npm install",
   "framework": null,

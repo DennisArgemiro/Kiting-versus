@@ -1,7 +1,7 @@
 import { World } from "../engine/world.js";
 import { Champion } from "../engine/unit.js";
 import { skillshotFromSpell } from "../engine/skillshot.js";
-import { makePlayer, tuneEnemy } from "../engine/factory.js";
+import { makePlayerSync as makePlayer, tuneEnemy } from "../engine/factory.js";
 import { ARENA } from "../engine/battlefield.js";
 import { resolveAttack } from "../engine/combat.js";
 import { clamp, ringPositions, unit01 } from "../core/math.js";
@@ -161,7 +161,7 @@ class DodgeDrill extends DrillBase {
     this.tickClock(dt);
 
     // ---- player: mesmo caminho de input de TODOS os modos ---------------
-    this.takeOrders(input);
+    this.takeOrders(input, { dt });
     // Esquiva não decai cooldowns (o treino não trata habilidades como recurso).
     this.castAbilities(input, { tickCooldowns: false });
     this.controlPass(dt, input, { trackResolves: false });

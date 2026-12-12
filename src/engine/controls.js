@@ -13,9 +13,19 @@ import { ORDER, unitUnderCursor } from "./orders.js";
 /** Tolerância de clique direto em cima do modelo (LoL-like). */
 const DIRECT_CLICK_RADIUS = 120;
 
-export function applyInput(player, input, world, onMoveMarker) {
+export function applyInput(player, input, world, onMoveMarker, dt) {
   const controller = player.controller;
   const events = { attacked: null, cast: null, ordered: null };
+  // Analógico estilo WASD: direção contínua, não "clique no limite do alcance".
+  player.analogMoving = false;
+  if (input.analog && (input.analog.x || input.analog.y)) {
+    const mag = Math.hypot(input.analog.x, input.analog.y);
+    if (mag > 0.15 && dt) {
+      const moved = player.moveDirection(input.analog.x, input.analog.y, dt, Math.min(1, mag));
+      player.analogMoving = moved;
+      player.moving = moved ? Math.min(1, mag) : 0;
+    }
+  }
 
   if (input.hit("KeyS")) {
     controller.stop();
@@ -23,13 +33,18 @@ export function applyInput(player, input, world, onMoveMarker) {
   }
 
   for (const click of input.takeClicks()) {
-    // Botão esquerdo (0) e direito (2) compartilham a mesma política LoL-like.
     if (click.button !== 0 && click.button !== 2) continue;
+    // LoL puro: botão ESQUERDO só seleciona (sem A). Botão DIREITO move/ataca.
+    const attackMove = input.attackMoveActive;
+    if (click.button === 0 && !attackMove) {
+      input.lastClick = { button: click.button, x: click.x, y: click.y, onUnit: false };
+      events.ordered = "select";
+      continue;
+    }
 
     // Clique DIRETO no inimigo: raio apertado (em cima do modelo, como no LoL).
     // A tolerância larga (procurar inimigo perto do cursor) é exclusiva do A.
     const unit = unitUnderCursor(world, click.x, click.y, DIRECT_CLICK_RADIUS);
-    const attackMove = input.attackMoveActive;
     input.lastClick = { button: click.button, x: click.x, y: click.y, onUnit: Boolean(unit) };
 
     if (attackMove) {

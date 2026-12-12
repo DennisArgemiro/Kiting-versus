@@ -1,2 +1,39 @@
+# Dependências
+node_modules/
+
+# Variáveis de ambiente (locais, não versionar)
+.env
+.env.local
+
+# Logs do servidor e da aplicação
+*.log
+server_err.log
+server_out.log
+
+# Artefatos de teste Playwright / MCP
+.playwright-mcp/*.cjs
 .playwright-mcp/*.log
 .playwright-mcp/*.yml
+.playwright-mcp/**/*.cjs
+.playwright-mcp/**/*.log
+.playwright-mcp/**/*.yml
+
+# Arquivos gerados em build / runtime
+runtime-config.js
+tools/.engine-builder.tmp.mjs
+
+# Mockups / arquivos temporários de trabalho
+nova-ui.html
+"HUD lol.png"
+MODULARIZACAO.md
+especificacao_hud_game.md
+server-game.js
+socket-server.cjs
+src/champions/exported-examples/
+src/champions/"Ahri 3.js"
+
+# IDE / OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

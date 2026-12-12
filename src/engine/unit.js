@@ -24,6 +24,17 @@ export class Unit {
     this.projectileSpeed = opts.projectileSpeed ?? 1400;
     this.isMelee = opts.isMelee ?? false;
     this.armor = opts.armor ?? 30;
+    this.magicResistance = opts.magicResistance ?? 30;
+    // Fidelidade MVP (LoL-like): mana, CDR, crit, lifesteal, regen
+    this.maxMana = opts.mana ?? 0;
+    this.mana = this.maxMana;
+    this.manaRegen = opts.manaRegen ?? 0;
+    this.abilityHaste = opts.abilityHaste ?? 0; // 0 = sem haste; reduz cooldowns
+    this.criticalChance = opts.criticalChance ?? 0; // 0..1
+    this.criticalDamage = opts.criticalDamage ?? 1.75;
+    this.lifesteal = opts.lifesteal ?? 0; // fração de dano físico curada
+    this.healthRegen = opts.healthRegen ?? 0; // hp/seg
+    this.items = []; // itens equipados (dados da Engine/ItemRegistry)
     // Radius used by skillshot hit tests. Gameplay radius is 65 in League
     // units; the player gets a slightly smaller one so a committed dodge is
     // rewarded instead of feeling arbitrary.
@@ -35,6 +46,7 @@ export class Unit {
     this.attackTimer = 0; // time until the next attack may start
     this.pendingTarget = null; // unit the current windup will strike
     this.pendingHit = false; // melee windup resolved already?
+    this.attackSerial = 0; // quantos ataques este campeão já iniciou (UI/mobile)
     this.moveTarget = null; // ground order
     this.lastDamageAt = -99;
     this.hitFlash = 0;
@@ -76,9 +88,11 @@ export class Unit {
     if (!this.canAttack() || !target || !target.alive) return false;
     this.pendingTarget = target;
     this.casting = this.attackCast;
-    // buffAttackSpeed > 1 reduz o tempo entre ataques (ataque mais rápido)
-    this.attackTimer = this.attackPeriod / (this.buffAttackSpeed || 1);
+    // buffAttackSpeed > 1 reduz o tempo entre ataques (ataque mais rápido);
+    // debuffAttackSpeed < 1 aumenta o tempo (nerf de velocidade de ataque).
+    this.attackTimer = this.attackPeriod / ((this.buffAttackSpeed || 1) * (this.debuffAttackSpeed || 1));
     this.pendingHit = false;
+    this.attackSerial = (this.attackSerial || 0) + 1;
     return true;
   }
 
@@ -113,7 +127,14 @@ export class Unit {
         }
       }
     }
-    // Decai buffs temporários de power-up
+    // Regeneração de vida/mana (LoL-like): fora de combate o regen é cheio aqui por simplicidade.
+    if (this.alive && this.healthRegen > 0 && this.hp < this.maxHp) {
+      this.hp = Math.min(this.maxHp, this.hp + this.healthRegen * dt);
+    }
+    if (this.alive && this.manaRegen > 0 && this.mana < this.maxMana) {
+      this.mana = Math.min(this.maxMana, this.mana + this.manaRegen * dt);
+    }
+    // Deacai buffs temporários de power-up
     if (this.buffAttackSpeedTimer > 0) {
       this.buffAttackSpeedTimer = Math.max(0, this.buffAttackSpeedTimer - dt);
       if (this.buffAttackSpeedTimer === 0) this.buffAttackSpeed = 1;
@@ -129,6 +150,18 @@ export class Unit {
         this._baseAttackRange = undefined;
       }
     }
+    if (this.buffVampTimer > 0) {
+      this.buffVampTimer = Math.max(0, this.buffVampTimer - dt);
+      if (this.buffVampTimer === 0) this.buffVamp = 0;
+    }
+    if (this.debuffAttackSpeedTimer > 0) {
+      this.debuffAttackSpeedTimer = Math.max(0, this.debuffAttackSpeedTimer - dt);
+      if (this.debuffAttackSpeedTimer === 0) this.debuffAttackSpeed = 1;
+    }
+    if (this.debuffMoveSpeedTimer > 0) {
+      this.debuffMoveSpeedTimer = Math.max(0, this.debuffMoveSpeedTimer - dt);
+      if (this.debuffMoveSpeedTimer === 0) this.debuffMoveSpeed = 1;
+    }
     if (this.hitFlash > 0) this.hitFlash = Math.max(0, this.hitFlash - dt);
     return resolved;
   }
@@ -141,7 +174,7 @@ export class Unit {
     if (this.casting > 0) return false;
     const d = norm(tx - this.x, ty - this.y);
     if (d.x === 0 && d.y === 0) return false;
-    const speed = this.moveSpeed * speedScale * (this.buffMoveSpeed || 1);
+    const speed = this.moveSpeed * speedScale * (this.buffMoveSpeed || 1) * (this.debuffMoveSpeed || 1);
     const step = speed * dt;
     this.x += d.x * step;
     this.y += d.y * step;
@@ -154,7 +187,7 @@ export class Unit {
     if (this.casting > 0) return false;
     const d = norm(dx, dy);
     if (d.x === 0 && d.y === 0) return false;
-    const step = this.moveSpeed * speedScale * (this.buffMoveSpeed || 1) * dt;
+    const step = this.moveSpeed * speedScale * (this.buffMoveSpeed || 1) * (this.debuffMoveSpeed || 1) * dt;
     this.x += d.x * step;
     this.y += d.y * step;
     this.facing = d;
@@ -167,17 +200,41 @@ export class Unit {
     if (d.x || d.y) this.facing = d;
   }
 
-  takeDamage(amount, now, source) {
+  takeDamage(amount, now, source, damageType = "PHYSICAL_DAMAGE") {
     if (now < (this.invulnerableUntil || 0)) return this.hp;
     if (!this.alive) return this.hp;
-    this.hp = Math.max(0, this.hp - amount);
+    // Fórmula de mitigação do LoL: físico usa armor, mágico usa MR, verdadeiro não mitiga.
+    const mitigate = (raw, resist) => raw * 100 / (100 + Math.max(0, resist));
+    const effective = damageType === "TRUE_DAMAGE" ? amount : mitigate(amount, damageType === "MAGIC_DAMAGE" ? (this.magicResistance ?? 0) : (this.armor ?? 0));
+    this.hp = Math.max(0, this.hp - effective);
     this.hitFlash = 0.18;
     this.lastDamageAt = now;
-    this.lastDamageFrom = source;  // ← Track who dealt the damage
-    if (this.hp <= 0) {
-      this.alive = false;
-    }
+    this.lastDamageFrom = source;
+    if (this.hp <= 0) this.alive = false;
     return this.hp;
+  }
+
+  /** Rola crítico (0..1) e retorna o multiplicador aplicado. */
+  rollCrit(rng = Math.random) {
+    return rng() < (this.criticalChance || 0) ? (this.criticalDamage || 1.75) : 1;
+  }
+
+  /** Aplica itens equipados: bônus aditivos de stats (dados da Engine). */
+  applyItems(items = []) {
+    for (const item of items) {
+      const s = item?.stats || {};
+      if (s.attackDamage) this.attackDamage += s.attackDamage;
+      if (s.attackSpeed) this.attackPeriod = Math.max(0.2, this.attackPeriod / (1 + s.attackSpeed));
+      if (s.movementSpeed) this.moveSpeed += s.movementSpeed;
+      if (s.health) { this.maxHp += s.health; this.hp += s.health; }
+      if (s.armor) this.armor += s.armor;
+      if (s.magicResistance) this.magicResistance += s.magicResistance;
+      if (s.lifesteal) this.lifesteal = (this.lifesteal || 0) + s.lifesteal;
+      if (s.criticalChance) this.criticalChance = Math.min(1, (this.criticalChance || 0) + s.criticalChance);
+      if (s.abilityHaste) this.abilityHaste = (this.abilityHaste || 0) + s.abilityHaste;
+      if (s.mana) { this.maxMana += s.mana; this.mana += s.mana; }
+    }
+    this.items = [...this.items, ...items];
   }
 
   /** Effective distance from this unit's centre to a target centre. */
@@ -231,7 +288,7 @@ export class Champion extends Unit {
     }
   }
 
-  /** The champion's primary skillshot (Q), used by the player's own spells. */
+  /** Difficulty scalar applied to enemy champions in a drill. */
   primarySkillshot() {
     const q = this.spells.get("Q");
     if (q && q.shape === "linear") return q;

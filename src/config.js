@@ -118,6 +118,19 @@ export const config = {
     return state;
   },
 
+  /**
+   * Config vinda do game-server (`GET /api/config` → chave "web").
+   * O servidor é a autoridade quando tem config salva; o localStorage fica
+   * como cache/fallback offline.
+   */
+  loadRemote(remote) {
+    if (!isObject(remote)) return state;
+    state = deepMerge(structuredClone(DEFAULTS), remote);
+    persist(state);
+    emit();
+    return state;
+  },
+
   set(patch) {
     state = deepMerge(structuredClone(DEFAULTS), deepMerge(state, patch));
     persist(state);

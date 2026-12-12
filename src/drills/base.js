@@ -18,6 +18,7 @@ import { World } from "../engine/world.js";
 import { ARENA } from "../engine/battlefield.js";
 import { applyInput } from "../engine/controls.js";
 import { castAbility, resolveAttack, tickAbilities } from "../engine/combat.js";
+import { aimPreview } from "../engine/aim.js";
 import { renderDrillScene } from "../rendering/render.js";
 
 export const ABILITY_SLOTS = ["Q", "W", "E", "R"];
@@ -74,10 +75,10 @@ export class DrillBase {
    * Caminho ÚNICO de entrada → ordens em todos os treinos.
    * `count: false` para treinos que não contam ordens (score próprio).
    */
-  takeOrders(input, { count = true } = {}) {
+  takeOrders(input, { count = true, dt = 0 } = {}) {
     let orders = null;
     try {
-      orders = applyInput(this.player, input, this.world, this.onMoveMarker);
+      orders = applyInput(this.player, input, this.world, this.onMoveMarker, dt);
       if (orders && count && orders.ordered) this.metrics.orders += 1;
     } catch (e) {
       console.error("drill input error", e, e.stack);
@@ -90,14 +91,15 @@ export class DrillBase {
    * `tickCooldowns: false` quando o treino decai cooldowns em outro lugar.
    */
   castAbilities(input, { count = true, tickCooldowns = true, dt = 0 } = {}) {
-    for (const slot of ABILITY_SLOTS) {
-      if (input.hit(`Key${slot}`)) {
-        try {
-          const spell = castAbility(this.player, slot, input.mouse.x, input.mouse.y, this.world);
-          if (spell && count) this.metrics.casts += 1;
-        } catch (e) {
-          console.error("drill ability error", e, e.stack);
-        }
+    // Mira estilo LoL: segurar Q/W/E/R (tecla ou botão HUD/mobile) mira;
+    // soltar o botão/tecla conjura na direção do cursor.
+    const released = aimPreview.tick(input, this.player);
+    if (released) {
+      try {
+        const spell = castAbility(this.player, released.slot, input.mouse.x, input.mouse.y, this.world);
+        if (spell && count) this.metrics.casts += 1;
+      } catch (e) {
+        console.error("drill ability error", e, e.stack);
       }
     }
     if (tickCooldowns) tickAbilities(this.player, dt);

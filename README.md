@@ -25,6 +25,27 @@ npm start
 > `import` via `file://` (política de origem cruzada), então o `index.html`
 > precisa ser servido por `http://localhost`.
 
+### Configurar o game-server
+
+O endereço do game-server pode vir do ambiente, sem editar código:
+
+```bash
+# .env (na pasta skillgap-web)
+GAME_SERVER_URL=https://game.exemplo.com
+```
+
+`node server.mjs` lê o `.env` e responde `/runtime-config.js` com essa URL.
+Sem a variável, o client detecta automaticamente `localhost:3002` (dev) ou a
+mesma origem (quando servido pelo próprio game-server), e ainda aceita o
+override `?server=` / `localStorage['kitingVersus-web.server']`.
+
+Para hospedagem estática (Vercel, Netlify, etc.), gere o runtime config no
+build:
+
+```bash
+GAME_SERVER_URL=https://game.exemplo.com npm run build
+```
+
 ---
 
 ## Controles — igual ao League of Legends

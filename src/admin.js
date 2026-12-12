@@ -12,6 +12,17 @@ import {
   fieldsFor, listGroups, getByPath, setByPath,
 } from "./drills/tuning.js";
 
+const DEFAULT_SPELL = {
+  slot: "Q", name: "Habilidade", shape: "linear", castTime: 0.25,
+  speed: 1500, range: 800, targeting: "Direction", projectile: true,
+  damageType: "MAGIC_DAMAGE", damage: 80, width: 80, length: 800,
+  radius: 200, cooldown: 6, cost: 0,
+};
+const SHAPES = ["self", "linear", "circle", "cone"];
+const TARGETINGS = ["Passive", "Self", "Direction", "Location"];
+const DAMAGE_TYPES = ["PHYSICAL_DAMAGE", "MAGIC_DAMAGE", "TRUE_DAMAGE", null];
+const ARCHETYPES = ["gun", "bow", "staff", "blade", "scythe", "hammer", "gauntlet", "bat", "crossbow"];
+
 const TABS = [
   { id: "map", label: "Mapa" },
   { id: "champions", label: "Campeões" },
@@ -22,6 +33,7 @@ const TABS = [
   { id: "config", label: "Configurações" },
   { id: "kitingVersus", label: "Dados REA" },
   { id: "tuning", label: "Balanciamento" },
+  { id: "champEditor", label: "Editor Campeão" },
 ];
 
 const number = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -426,6 +438,207 @@ export function createAdmin({ app, onApply }) {
       };
       refresh();
       root.append(head, stats, liveBox, info);
+
+      // ── Editor de habilidades (Q/W/E/R) ───────────────────────────
+      const abilitiesSec = section(
+        "Habilidades (Q/W/E/R)",
+        "Edite dano, cooldown, forma, alcance, velocidade e tipo de dano de cada habilidade.",
+      );
+      const abilityGrid = document.createElement("div");
+      abilityGrid.className = "admin-grid";
+
+      const abilityFor = (slot) => {
+        const spell = (raw?.spells || []).find((s) => s.slot === slot) || { ...DEFAULT_SPELL, slot };
+        const override = config.champion(alias) || {};
+        // overrides de habilidade ficam sob champion.abilities[slot]
+        const spellOverride = override.abilities?.[slot] || {};
+        const field = (key, opts) =>
+          numeric({
+            ...opts,
+            value: number(spellOverride[key]) !== null ? number(spellOverride[key]) : number(spell[key]),
+            onSet: (v) => {
+              const next = { ...spellOverride };
+              if (v === null) delete next[key];
+              else next[key] = v;
+              config.setChampion(alias, {
+                ...override,
+                abilities: { ...override.abilities, [slot]: next },
+              });
+              refresh();
+            },
+          });
+        const select = (key, options, opts) => {
+          const wrap = document.createElement("label");
+          wrap.className = "admin-field";
+          const headEl = document.createElement("span");
+          headEl.className = "admin-field-label";
+          headEl.textContent = opts.label || key;
+          const sel = document.createElement("select");
+          sel.className = "admin-select";
+          for (const o of options) {
+            const opt = document.createElement("option");
+            opt.value = o;
+            opt.textContent = o;
+            sel.appendChild(opt);
+          }
+          const cur = spellOverride[key] !== undefined ? spellOverride[key] : spell[key];
+          sel.value = cur;
+          sel.addEventListener("change", () => {
+            const next = { ...spellOverride };
+            next[key] = sel.value;
+            config.setChampion(alias, {
+              ...override,
+              abilities: { ...override.abilities, [slot]: next },
+            });
+            refresh();
+          });
+          wrap.append(headEl, sel);
+          if (opts.hint) {
+            const small = document.createElement("small");
+            small.className = "admin-field-hint";
+            small.textContent = opts.hint;
+            wrap.appendChild(small);
+          }
+          return wrap;
+        };
+
+        const box = document.createElement("div");
+        box.className = "admin-ability-box";
+        const title = document.createElement("h4");
+        title.textContent = `${slot} — ${spell.name}`;
+        box.appendChild(title);
+        box.appendChild(fieldGrid(
+          field("name", { label: "Nome", min: 0, max: 200, step: 1 }),
+          field("damage", { label: "Dano", min: 0, max: 5000, step: 1 }),
+          field("cooldown", { label: "Cooldown (s)", min: 0, max: 300, step: 0.5 }),
+          field("castTime", { label: "Cast time (s)", min: 0, max: 10, step: 0.05 }),
+          field("range", { label: "Alcance", min: 0, max: 5000, step: 10 }),
+          field("speed", { label: "Velocidade", min: 0, max: 5000, step: 10 }),
+          field("width", { label: "Largura", min: 0, max: 500, step: 1 }),
+          field("length", { label: "Comprimento", min: 0, max: 5000, step: 1 }),
+          field("radius", { label: "Raio", min: 0, max: 1000, step: 1 }),
+          select("shape", SHAPES, { label: "Forma" }),
+          select("targeting", TARGETINGS, { label: "Alvo" }),
+          select("damageType", DAMAGE_TYPES, { label: "Tipo de dano" }),
+        ));
+        return box;
+      };
+
+      for (const slot of ["Q", "W", "E", "R"]) {
+        abilityGrid.appendChild(abilityFor(slot));
+      }
+      abilitiesSec.appendChild(abilityGrid);
+
+      const abilityActions = document.createElement("div");
+      abilityActions.className = "admin-actions";
+      abilityActions.append(
+        resetButton("Resetar habilidades deste campeão", () => {
+          const override = config.champion(alias) || {};
+          const next = { ...override };
+          delete next.abilities;
+          config.setChampion(alias, next);
+          refresh();
+        }),
+      );
+      abilitiesSec.appendChild(abilityActions);
+      root.appendChild(abilitiesSec);
+
+      // ── Editor de modelo 3D ───────────────────────────────────────
+      const modelSec = section(
+        "Modelo 3D",
+        "Personalize a aparência procedural do campeão (paleta, silhueta, tamanho).",
+      );
+      const modelGrid = document.createElement("div");
+      modelGrid.className = "admin-grid";
+
+      const modelOverride = (override.model || {});
+      const modelFor = (key, opts) =>
+        numeric({
+          ...opts,
+          value: modelOverride[key] !== undefined ? modelOverride[key] : (opts.value ?? null),
+          onSet: (v) => {
+            const next = { ...modelOverride };
+            if (v === null) delete next[key];
+            else next[key] = v;
+            config.setChampion(alias, { ...override, model: next });
+            refresh();
+          },
+        });
+
+      const modelSelect = (key, options, opts) => {
+        const wrap = document.createElement("label");
+        wrap.className = "admin-field";
+        const headEl = document.createElement("span");
+        headEl.className = "admin-field-label";
+        headEl.textContent = opts.label || key;
+        const sel = document.createElement("select");
+        sel.className = "admin-select";
+        for (const o of options) {
+          const opt = document.createElement("option");
+          opt.value = o;
+          opt.textContent = o;
+          sel.appendChild(opt);
+        }
+        const cur = modelOverride[key] !== undefined ? modelOverride[key] : (opts.value ?? options[0]);
+        sel.value = cur;
+        sel.addEventListener("change", () => {
+          const next = { ...modelOverride };
+          next[key] = sel.value;
+          config.setChampion(alias, { ...override, model: next });
+          refresh();
+        });
+        wrap.append(headEl, sel);
+        return wrap;
+      };
+
+      // Paleta de cores (3 inputs de cor via texto numérico hex simplificado → usamos inputs de texto)
+      const paletteWrap = document.createElement("div");
+      paletteWrap.className = "admin-field";
+      const palHead = document.createElement("span");
+      palHead.className = "admin-field-label";
+      palHead.textContent = "Paleta (primária, secundária, acento)";
+      paletteWrap.appendChild(palHead);
+      const palRow = document.createElement("div");
+      palRow.className = "admin-input-row";
+      const pal = modelOverride.palette || ["#5b6b80", "#93a3b8", "#2a3340"];
+      for (let i = 0; i < 3; i++) {
+        const inp = document.createElement("input");
+        inp.type = "text";
+        inp.className = "admin-input";
+        inp.placeholder = pal[i] || "#5b6b80";
+        inp.value = pal[i] || "";
+        inp.maxLength = 7;
+        inp.addEventListener("change", () => {
+          const next = { ...modelOverride };
+          const npal = [...next.palette || ["#5b6b80", "#93a3b8", "#2a3340"]];
+          npal[i] = inp.value || npal[i];
+          next.palette = npal;
+          config.setChampion(alias, { ...override, model: next });
+          refresh();
+        });
+        palRow.appendChild(inp);
+      }
+      paletteWrap.appendChild(palRow);
+      modelGrid.appendChild(paletteWrap);
+
+      modelGrid.appendChild(modelSelect("archetype", ARCHETYPES, { label: "Silhueta (archetype)" }));
+      modelGrid.appendChild(modelFor("height", { label: "Altura", min: 80, max: 400, step: 10, unit: "units" }));
+      modelGrid.appendChild(modelFor("radius", { label: "Raio", min: 20, max: 120, step: 5, unit: "units" }));
+
+      modelSec.appendChild(modelGrid);
+      const modelActions = document.createElement("div");
+      modelActions.className = "admin-actions";
+      modelActions.append(
+        resetButton("Resetar modelo deste campeão", () => {
+          const override = config.champion(alias) || {};
+          const next = { ...override };
+          delete next.model;
+          config.setChampion(alias, next);
+          refresh();
+        }),
+      );
+      modelSec.appendChild(modelActions);
+      root.appendChild(modelSec);
     } catch (e) {
       const errBox = document.createElement("div");
       errBox.className = "admin-section";
@@ -1680,6 +1893,7 @@ export function createAdmin({ app, onApply }) {
     );
     if (!ok) return;
     config.reset();
+    clearOverrides();
     onApply();
     render();
     flash("Padrões restaurados");

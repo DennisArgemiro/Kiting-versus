@@ -7,8 +7,8 @@
   "scripts": {
     "start": "node server.mjs",
     "dev": "node server.mjs",
-    "build": "echo 'No build step required'",
-    "vercel-build": "echo 'No build step required'",
+    "build": "node tools/build-runtime-config.mjs",
+    "vercel-build": "node tools/build-runtime-config.mjs",
     "probe": "node tools/probe.mjs"
   },
   "engines": {
@@ -16,5 +16,8 @@
   },
   "dependencies": {
     "socket.io": "^4.8.4"
+  },
+  "devDependencies": {
+    "@playwright/mcp": "^0.0.83"
   }
 }

@@ -4,10 +4,14 @@
  * `makePlayer` constrói o Champion do jogador com controller/HUD prontos;
  * `tuneEnemy` aplica os multiplicadores de dificuldade do config;
  * `pickSparringPartner` escolhe o sparring de alcance compatível.
+ * 
+ * NOVO: Usa createChampion do champion-factory para anexar modelView
+ * (modelo 3D + AnimationController) vindo da Champion Engine.
  */
 import { Champion } from "./unit.js";
 import { Controller } from "./orders.js";
 import { config } from "../config.js";
+import { createChampion, migrateLegacyData } from "./champion-factory.js";
 
 /** Aplica os scales de inimigo do config (range/speed/damage/hp). */
 export function tuneEnemy(unit) {
@@ -29,10 +33,48 @@ export function tuneEnemy(unit) {
 
 /**
  * Cria a unidade do jogador a partir dos dados do campeão.
- * `championData.stats` já contém os multiplicadores do campeão (aplicados por
- * applyChampionOverrides), então os valores abaixo são finais: não reaplicar.
+ * Usa createChampion do factory para suportar dados exportados da Engine.
+ * @param {Object} championData - Dados do campeão (formato legacy ou Engine)
+ * @param {number} x - Posição X
+ * @param {number} y - Posição Y
+ * @param {number} hpScale - Escala de HP
+ * @param {number} attackSpeedScale - Escala de velocidade de ataque
+ * @returns {Champion} Instância com modelView anexado
  */
-export function makePlayer(championData, x, y, hpScale = 1, attackSpeedScale = null) {
+export async function makePlayer(championData, x, y, hpScale = 1, attackSpeedScale = null) {
+  const combat = config.combat();
+  const atkSpeedScale = attackSpeedScale ?? combat.playerAttackSpeedScale;
+
+  // Se o campeão tem dados da Engine (modelData + animations), usar factory
+  // Senão, migrar dados legacy e usar factory
+  let engineData = championData;
+  if (!championData.modelData && !championData.model?.root) {
+    engineData = await migrateLegacyData(championData);
+  }
+
+  const player = createChampion(engineData, {
+    team: "player",
+    x,
+    y,
+    hpScale,
+    attackSpeedScale: atkSpeedScale,
+    isPlayer: true,
+    hitRadius: combat.playerHitRadius,
+  });
+
+  player.isPlayer = true;
+  player.statModifiers = config.champion(championData.alias) || {};
+  player.abilityCooldowns = { Q: 0, W: 0, E: 0, R: 0 };
+  player.controller = new Controller(player);
+  
+  return player;
+}
+
+/**
+ * Versão síncrona para compatibilidade (usa procedural se não tiver dados Engine).
+ * @deprecated Use makePlayer async version
+ */
+export function makePlayerSync(championData, x, y, hpScale = 1, attackSpeedScale = null) {
   const combat = config.combat();
   const atkSpeedScale = attackSpeedScale ?? combat.playerAttackSpeedScale;
 
@@ -46,11 +88,35 @@ export function makePlayer(championData, x, y, hpScale = 1, attackSpeedScale = n
     attackCast: championData.stats.attackCastTime / atkSpeedScale,
   });
   player.isPlayer = true;
-  // Display-only: permite ao HUD mostrar as porcentagens configuradas.
   player.statModifiers = config.champion(championData.alias) || {};
   player.abilityCooldowns = { Q: 0, W: 0, E: 0, R: 0 };
   player.controller = new Controller(player);
   return player;
+}
+
+/**
+ * Cria um inimigo (bot) usando o factory.
+ * @param {Object} championData - Dados do campeão
+ * @param {number} x - Posição X
+ * @param {number} y - Posição Y
+ * @param {Object} overrides - Overrides adicionais (difficulty scales, etc)
+ * @returns {Champion}
+ */
+export async function makeEnemy(championData, x, y, overrides = {}) {
+  let engineData = championData;
+  if (!championData.modelData && !championData.model?.root) {
+    engineData = await migrateLegacyData(championData);
+  }
+
+  const enemy = createChampion(engineData, {
+    team: "enemy",
+    x,
+    y,
+    multipliers: overrides.multipliers,
+    ...overrides,
+  });
+
+  return tuneEnemy(enemy);
 }
 
 /**
