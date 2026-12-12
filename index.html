@@ -33,7 +33,6 @@
         <span id="header-champ-name">Ahri</span>
       </button>
       <button id="open-login" class="btn btn-ghost btn-sm" type="button">Entrar</button>
-      <button id="open-admin" class="btn btn-ghost btn-sm" type="button">Admin</button>
       <button id="open-help" class="btn btn-ghost btn-sm" type="button">? Como Jogar</button>
       <!-- Botões legados mantidos para os bindings existentes; a navegação nova usa as tabs. -->
       <button id="open-arena" hidden type="button">Arena</button>
@@ -343,82 +342,6 @@
       <div class="stats-card">
         <div id="stats-body" class="stats-body"></div>
       </div>
-    </div>
-  </section>
-
-  <!-- ══════════════════════ ADMIN LOGIN ══════════════════════ -->
-  <section id="screen-admin-login" class="screen">
-    <div class="login-card admin-login-card">
-      <aside class="login-visual">
-        <span class="login-visual-badge">SG</span>
-        <p class="login-kicker">Painel de controle</p>
-        <h2>Ajuste o jogo<br />em tempo real.</h2>
-        <p class="login-visual-copy">
-          Mapas, campeões, inimigos, power-ups e balanceamento dos treinos —
-          tudo salvo no servidor e aplicado sem reiniciar a partida.
-        </p>
-        <ul class="login-benefits">
-          <li><span aria-hidden="true">✓</span> Configuração global do game-server</li>
-          <li><span aria-hidden="true">✓</span> Overrides por campeão e treino</li>
-          <li><span aria-hidden="true">✓</span> Exportação e restauração em JSON</li>
-        </ul>
-        <span class="login-visual-glow" aria-hidden="true"></span>
-      </aside>
-
-      <div class="login-panel">
-        <div class="login-header">
-          <div class="login-brand">
-            <span class="brand-mark">SG</span>
-            <div>
-              <h1>Kiting Versus <em>Admin</em></h1>
-              <p class="brand-sub">Acesso restrito à configuração</p>
-            </div>
-          </div>
-        </div>
-        <form id="admin-login-form" class="login-form">
-          <div class="field">
-            <label for="admin-password">Senha de administrador</label>
-            <div class="login-input-wrap">
-              <span class="login-input-icon" aria-hidden="true">⌁</span>
-              <input type="password" id="admin-password" name="password" autocomplete="current-password" placeholder="Digite a senha" required />
-              <button id="admin-password-toggle" class="login-pass-toggle" type="button" aria-label="Mostrar senha">Mostrar</button>
-            </div>
-            <p class="login-field-hint">A senha é validada pelo servidor central.</p>
-          </div>
-          <div id="login-error" class="login-error" role="alert"></div>
-          <button type="submit" class="btn btn-primary btn-block login-submit">Entrar no painel</button>
-        </form>
-        <div class="login-footer">
-          <button id="login-back" class="btn btn-ghost btn-sm" type="button">← Voltar ao menu</button>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ══════════════════════ ADMIN ══════════════════════ -->
-  <section id="screen-admin" class="screen">
-    <div class="admin-wrap">
-      <header class="admin-head">
-        <div>
-          <p class="results-eyebrow">Configuração</p>
-          <h2>Admin</h2>
-          <p class="hint">
-            Ajuste o mapa, os campeões, os inimigos e cada treino. Tudo é salvo
-            no servidor e aplicado na hora — sem reiniciar o jogo.
-          </p>
-        </div>
-        <button id="admin-close" class="btn btn-ghost btn-sm" type="button">← Menu</button>
-      </header>
-      <nav id="admin-tabs" class="admin-tabs" aria-label="Seções do admin"></nav>
-      <div id="admin-body" class="admin-body"></div>
-      <footer class="admin-foot">
-        <span id="admin-status" class="admin-status" role="status"></span>
-        <div class="admin-foot-actions">
-          <button id="admin-export" class="btn btn-ghost btn-sm" type="button">Exportar JSON</button>
-          <button id="admin-import" class="btn btn-ghost btn-sm" type="button">Importar JSON</button>
-          <button id="admin-reset" class="btn btn-danger btn-sm" type="button">Restaurar padrões</button>
-        </div>
-      </footer>
     </div>
   </section>
 

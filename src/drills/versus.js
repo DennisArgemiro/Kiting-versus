@@ -11,9 +11,6 @@ import { clamp } from "../core/math.js";
 import { Carry } from "../champions/Carry.js";
 import { Ahri } from "../champions/Ahri.js";
 import { Dummy } from "../champions/Dummy.js";
-import { HealPowerup } from "../powerups/Heal.js";
-import { AttackSpeedPowerup } from "../powerups/AttackSpeed.js";
-import { MoveSpeedPowerup } from "../powerups/MoveSpeed.js";
 import { PowerupManager } from "../powerups/PowerupManager.js";
 
 const CHAMPION_BY_ALIAS = {
@@ -31,7 +28,7 @@ function pickBot(champions, botAlias, rng) {
 }
 
 export class VersusDrill {
-  constructor({ champion, champion2, isBot, botDifficulty, powerupsEnabled, abilitiesEnabled, rng, champions }) {
+  constructor({ champion, champion2, isBot, botDifficulty, powerupsEnabled, abilitiesEnabled, rng, champions, powerupDefinitions = null, powerupSettings = {} }) {
     this.world = new World(ARENA);
     this.rng = rng;
     this.params = {};
@@ -75,7 +72,14 @@ export class VersusDrill {
     this.botTimer = 1.0;
     // Ciclo de power-ups delegado ao módulo powerups/PowerupManager.js
     this.powerups = powerupsEnabled
-      ? new PowerupManager({ arena: ARENA, rng, world: this.world, maxPowerups: 3 })
+      ? new PowerupManager({
+        arena: ARENA,
+        rng,
+        world: this.world,
+        maxPowerups: Number(powerupSettings.maxPowerups) || 3,
+        spawnInterval: powerupSettings.powerupSpawnInterval || { min: 12, max: 20 },
+        definitions: powerupDefinitions,
+      })
       : null;
     if (this.powerups) {
       this.powerups.spawn();
@@ -290,7 +294,7 @@ export class VersusDrill {
   }
 }
 
-export function buildVersusDrill(champion1, champion2, isBot, botDifficulty, powerupsEnabled, abilitiesEnabled, rng, champions = []) {
+export function buildVersusDrill(champion1, champion2, isBot, botDifficulty, powerupsEnabled, abilitiesEnabled, rng, champions = [], powerupDefinitions = null, powerupSettings = {}) {
   return {
     id: "versus",
     name: "Versus",
@@ -304,6 +308,8 @@ export function buildVersusDrill(champion1, champion2, isBot, botDifficulty, pow
       abilitiesEnabled,
       rng,
       champions,
+      powerupDefinitions,
+      powerupSettings,
     }),
   };
 }

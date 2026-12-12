@@ -2,7 +2,7 @@ import { Loop } from "./core/loop.js";
 import { Input } from "./core/input.js";
 import { Scene3D } from "./engine/scene3d.js";
 import { buildDrills, CATEGORY_LABEL } from "./drills/index.js";
-import { loadOverrides, importOverrides } from "./drills/tuning.js";
+import { importOverrides } from "./drills/tuning.js";
 import { store } from "./store.js";
 import { orderLabel } from "./engine/orders.js";
 import { formatTime, makeRng } from "./core/math.js";
@@ -10,7 +10,6 @@ import { config, applyChampionOverrides, applyDrillOverrides } from "./config.js
 import { syncArena, ARENA } from "./engine/battlefield.js";
 import { buildVersusDrill } from "./drills/versus.js";
 import { OnlineVersusDrill } from "./drills/versus-online.js";
-import { createAdmin } from "./admin.js";
 import { gameState } from "./core/GameState.js";
 import { championRegistry, preloadChampions } from "./champions/index.js";
 import { updateHud, updateCameraMode, banner } from "./ui/hud.js";
@@ -20,7 +19,6 @@ const $ = (sel) => document.querySelector(sel);
 
 let lastFrame = performance.now();
 let lastDelta = 0.016;
-let configSyncTimer = 0;
 
 const app = {
   champions: [],
@@ -31,181 +29,19 @@ const app = {
   filter: "all",
   session: null,
   loop: null,
-  admin: null,
   config,
   socket: null,
   onlineRoom: null,
   onlineOpponent: null,
   onlineConnected: false,
+  powerups: null,
   online: null, // estado do fluxo online (fila/confirmação/partida)
   onlineCountdownInterval: null,
   onlineQueueTicker: null,
-  adminAuthenticated: false,
 };
 
 // Socket e REST usam a MESMA fonte de URL (api.js → SERVER_URL()).
 // Objeto app no scope do módulo; sem window.app global.
-
-const ADMIN_AUTH_KEY = 'kitingVersus-web.admin-auth';
-const ADMIN_SESSION_KEY = 'kitingVersus-web.admin-session';
-const DEFAULT_ADMIN_PASSWORD_HASH = '240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9';
-const ADMIN_PASSWORD_HASH_ENV = (typeof ADMIN_PASSWORD_HASH !== 'undefined') ? ADMIN_PASSWORD_HASH : null;
-
-async function hashPassword(password) {
-  const encoder = new TextEncoder();
-  const data = encoder.encode(password);
-  const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-  const hashArray = Array.from(new Uint8Array(hashBuffer));
-  return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-}
-
-function getStoredPasswordHash() {
-  try {
-    const stored = localStorage.getItem('kitingVersus-web.admin-password');
-    return stored || ADMIN_PASSWORD_HASH_ENV || DEFAULT_ADMIN_PASSWORD_HASH;
-  } catch {
-    return ADMIN_PASSWORD_HASH_ENV || DEFAULT_ADMIN_PASSWORD_HASH;
-  }
-}
-
-function setStoredPasswordHash(hash) {
-  try {
-    localStorage.setItem('kitingVersus-web.admin-password', hash);
-  } catch {}
-}
-
-function isAdminAuthenticated() {
-  try {
-    const session = sessionStorage.getItem(ADMIN_SESSION_KEY);
-    if (session === 'authenticated') return true;
-    const persistent = localStorage.getItem(ADMIN_AUTH_KEY);
-    return persistent === 'true';
-  } catch {
-    return false;
-  }
-}
-
-function setAdminAuthenticated(remember = false) {
-  try {
-    sessionStorage.setItem(ADMIN_SESSION_KEY, 'authenticated');
-    if (remember) {
-      localStorage.setItem(ADMIN_AUTH_KEY, 'true');
-    }
-    app.adminAuthenticated = true;
-  } catch {
-    app.adminAuthenticated = true;
-  }
-}
-
-function clearAdminAuth() {
-  try {
-    sessionStorage.removeItem(ADMIN_SESSION_KEY);
-    localStorage.removeItem(ADMIN_AUTH_KEY);
-  } catch {}
-  app.adminAuthenticated = false;
-  import("./api.js").then(({ adminLogout }) => adminLogout()).catch(() => {});
-}
-
-async function verifyAdminPassword(password) {
-  // Autoridade de admin = servidor. O hash local é só fallback de dev offline.
-  let online = false;
-  try {
-    const { available, adminLogin } = await import("./api.js");
-    online = await available();
-    if (online) {
-      await adminLogin("admin", password);
-      return true;
-    }
-  } catch (err) {
-    if (online) return false; // servidor respondeu: senha/usuário inválido
-  }
-  const hash = await hashPassword(password);
-  const storedHash = getStoredPasswordHash();
-  return hash === storedHash;
-}
-
-async function changeAdminPassword(currentPassword, newPassword) {
-  const verified = await verifyAdminPassword(currentPassword);
-  if (!verified) return { success: false, error: 'Senha atual incorreta' };
-  const newHash = await hashPassword(newPassword);
-  setStoredPasswordHash(newHash);
-  return { success: true };
-}
-
-function showAdminLogin(error = '') {
-  showScreen('admin-login');
-  const errorEl = $('#login-error');
-  const passwordInput = $('#admin-password');
-  if (error) {
-    errorEl.textContent = error;
-    errorEl.classList.add('visible');
-  } else {
-    errorEl.textContent = '';
-    errorEl.classList.remove('visible');
-  }
-  passwordInput.value = '';
-  passwordInput.focus();
-}
-
-function bindAdminLoginEvents() {
-  const form = $('#admin-login-form');
-  const backBtn = $('#login-back');
-  const passwordInput = $('#admin-password');
-  const errorEl = $('#login-error');
-
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const password = passwordInput.value;
-    if (!password) return;
-
-    const submitBtn = form.querySelector('button[type="submit"]');
-    submitBtn.disabled = true;
-    submitBtn.textContent = 'Verificando...';
-    errorEl.classList.remove('visible');
-
-    try {
-      const valid = await verifyAdminPassword(password);
-      if (valid) {
-        setAdminAuthenticated(true);
-        errorEl.classList.remove('visible');
-        app.admin?.render();
-        showScreen('admin');
-      } else {
-        errorEl.textContent = 'Senha incorreta. Tente novamente.';
-        errorEl.classList.add('visible');
-        passwordInput.value = '';
-        passwordInput.focus();
-      }
-    } catch (err) {
-      errorEl.textContent = 'Erro ao verificar senha.';
-      errorEl.classList.add('visible');
-    } finally {
-      submitBtn.disabled = false;
-      submitBtn.textContent = 'Entrar';
-    }
-  });
-
-  backBtn.addEventListener('click', () => {
-    showScreen('menu');
-  });
-
-  passwordInput.addEventListener('input', () => {
-    errorEl.classList.remove('visible');
-  });
-}
-
-function requireAdminAuth() {
-  if (!isAdminAuthenticated()) {
-    showAdminLogin();
-    return false;
-  }
-  return true;
-}
-
-function logoutAdmin() {
-  clearAdminAuth();
-  showScreen('menu');
-}
 
 /* ───────────────────────── online: UI helpers ───────────────────────── */
 
@@ -728,7 +564,8 @@ function startVersus(opts) {
   }
 
   const botDifficulty = $("#arena-bot-difficulty")?.value || 'normal';
-  const powerupsEnabled = !!$("#arena-powerups-enabled")?.checked;
+  const arenaSettings = config.state.arenaSettings || {};
+  const powerupsEnabled = !!$("#arena-powerups-enabled")?.checked && arenaSettings.powerupsEnabled !== false;
   const abilitiesEnabled = mode === 'online'
     ? onlineInfo?.settings?.abilities !== false
     : ($("#arena-abilities-enabled") ? $("#arena-abilities-enabled").checked : true);
@@ -842,7 +679,18 @@ function startVersus(opts) {
       };
     }
   } else {
-    drill = buildVersusDrill(champion1, champion2, isBot, botDifficulty, powerupsEnabled, abilitiesEnabled, rng, app.champions);
+    drill = buildVersusDrill(
+      champion1,
+      champion2,
+      isBot,
+      botDifficulty,
+      powerupsEnabled,
+      abilitiesEnabled,
+      rng,
+      app.champions,
+      app.powerups,
+      arenaSettings,
+    );
     run = drill.create({
       champion: champion1,
       level: { index: 1, params: {} },
@@ -984,6 +832,13 @@ async function boot() {
           console.log(`[Main] ${list.length} treinos do servidor`);
         }
       } catch (e) { console.warn("[Main] treinos do servidor indisponíveis:", e.message); }
+      try {
+        const list = await api.powerups();
+        if (Array.isArray(list)) {
+          app.powerups = list;
+          console.log(`[Main] ${list.length} power-ups do servidor`);
+        }
+      } catch (e) { console.warn("[Main] power-ups do servidor indisponíveis:", e.message); }
     }
   } catch (e) { console.warn("[Main] servidor indisponível, fallback local:", e.message); }
 
@@ -1053,12 +908,9 @@ async function boot() {
   renderMenu();
   bindGlobalEvents();
   bindArenaEvents();
-  bindAdminLoginEvents();
   // O socket é usado apenas pelo matchmaking online (desativado no client hoje);
   // não abre conexão quando o servidor está offline.
   if (serverAvailable) initSocket().catch(() => {});
-
-  app.admin = createAdmin({ app, onApply: applyConfig });
 
   // Progresso logado: servidor é a fonte da verdade. Depois de mesclar,
   // recalcula níveis liberados e redesenha o menu.
@@ -1087,15 +939,6 @@ function applyConfig() {
   if (app.scene) app.scene.setCameraConfig({ ...config.camera(), pitch: config.combat().cameraPitch });
   buildChampionSelect();
   renderMenu();
-  // Tuning é dado de servidor quando o admin está autenticado nele.
-  // Debounce: o painel aplica a cada campo editado.
-  clearTimeout(configSyncTimer);
-  configSyncTimer = setTimeout(() => {
-    import("./api.js").then(({ getAdminToken, saveConfig }) => {
-      if (!getAdminToken()) return;
-      saveConfig({ web: config.state, tuning: loadOverrides() }).catch((err) => banner(`Config não salva no servidor: ${err.message}`, "bad"));
-    }).catch(() => {});
-  }, 600);
 }
 
 export function showScreen(id) {
@@ -1108,7 +951,7 @@ export function showScreen(id) {
     tab.classList.toggle("is-active", tab.dataset.nav === id);
   });
   // Hide global HUD when leaving drill/arena screens
-  if (id === "menu" || id === "champions" || id === "arena-lobby" || id === "arena-setup" || id === "stats" || id === "admin-login" || id === "admin") {
+  if (id === "menu" || id === "champions" || id === "arena-lobby" || id === "arena-setup" || id === "stats") {
     $("#global-hud").style.display = "none";
   }
 }
@@ -1952,12 +1795,6 @@ function bindGlobalEvents() {
     renderStats();
     showScreen("stats");
   });
-  $("#open-admin").addEventListener("click", () => {
-    if (requireAdminAuth()) {
-      app.admin?.render();
-      showScreen("admin");
-    }
-  });
   // Login no game-server (Campeões/Progresso vêm do servidor quando logado).
   const loginBtn = $("#open-login");
   if (loginBtn) loginBtn.addEventListener("click", async () => {
@@ -1997,15 +1834,6 @@ function bindGlobalEvents() {
   $("#online-queue-cancel")?.addEventListener("click", cancelOnlineQueue);
   $("#online-match-confirm")?.addEventListener("click", confirmOnlineMatch);
   $("#online-match-cancel")?.addEventListener("click", cancelOnlineQueue);
-  $("#admin-close").addEventListener("click", () => showScreen("menu"));
-  $("#admin-password-toggle")?.addEventListener("click", (ev) => {
-    const input = document.querySelector('#admin-password');
-    const btn = ev.currentTarget;
-    if (!input) return;
-    const showing = input.type === 'text';
-    input.type = showing ? 'password' : 'text';
-    btn.textContent = showing ? 'Mostrar' : 'Ocultar';
-  });
   $("#stats-close").addEventListener("click", () => showScreen("menu"));
   $("#stats-reset").addEventListener("click", () => {
     if (confirm("Apagar todo o progresso salvo neste navegador?")) {

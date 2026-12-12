@@ -50,7 +50,6 @@ function defaultServer() {
 }
 const DEFAULT_SERVER = defaultServer();
 const TOKEN_KEY = "kitingVersus-web.token";
-const ADMIN_TOKEN_KEY = "kitingVersus-web.admin-token";
 
 export const SERVER_URL = () => {
   try {
@@ -63,8 +62,6 @@ export const SERVER_URL = () => {
 };
 export function getToken() { try { return localStorage.getItem(TOKEN_KEY); } catch { return null; } }
 export function setToken(t) { try { t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); } catch {} }
-export function getAdminToken() { try { return sessionStorage.getItem(ADMIN_TOKEN_KEY); } catch { return null; } }
-export function setAdminToken(t) { try { t ? sessionStorage.setItem(ADMIN_TOKEN_KEY, t) : sessionStorage.removeItem(ADMIN_TOKEN_KEY); } catch {} }
 
 async function request(path, opts = {}) {
   const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
@@ -76,39 +73,6 @@ async function request(path, opts = {}) {
   return data;
 }
 
-/** Requisição autenticada como admin do SERVIDOR (token separado do jogador). */
-async function adminRequest(path, opts = {}) {
-  const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
-  const token = getAdminToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(SERVER_URL() + path, { ...opts, headers });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-  return data;
-}
-
-/**
- * Login de admin validado pelo servidor. Não usa (nem substitui) o token do
- * jogador: a autoridade de admin é do servidor, não do localStorage.
- */
-export async function adminLogin(name, password) {
-  const res = await fetch(SERVER_URL() + "/api/auth/login", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name, password }),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-  if (!data.user?.is_admin) throw new Error("usuário não é admin do servidor");
-  setAdminToken(data.token);
-  return data.user;
-}
-export function adminLogout() { setAdminToken(null); }
-
-/** Persiste config + overrides de tuning no servidor (PUT /api/config, admin-only). */
-export async function saveConfig(payload) {
-  return adminRequest("/api/config", { method: "PUT", body: JSON.stringify(payload) });
-}
 export async function available() {
   try { const r = await fetch(SERVER_URL() + "/health"); return r.ok; } catch { return false; }
 }

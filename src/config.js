@@ -1,7 +1,7 @@
 /**
  * Runtime configuration.
  *
- * Everything the admin screen can change lives here. The values are merged
+ * Everything the server can configure lives here. The values are merged
  * over DEFAULTS, persisted in localStorage and applied to the live game
  * objects (arena, champions, enemies, drills, camera) by main.js.
  *
@@ -50,7 +50,7 @@ export const DEFAULTS = {
   champions: {},
   drills: {},
   kitingVersus: {},
-  // Drill mode toggles (admin panel). Only kiting-spacing and kiting-defensive enabled.
+  // Drill mode toggles (game-server). Only kiting-spacing and kiting-defensive enabled.
   modosDrills: {
     "kiting-spacing": true,
     "kiting-defensive": true,

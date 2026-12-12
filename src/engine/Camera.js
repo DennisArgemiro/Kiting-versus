@@ -35,7 +35,7 @@ export class CameraRig {
     this.threeCamera.updateProjectionMatrix();
   }
 
-  /** Configuração vinda do painel admin/config: zoom, fov, distância e pitch. */
+  /** Configuração vinda do game-server: zoom, fov, distância e pitch. */
   setConfig({ zoom = 1, fov = 42, distance = 850, pitch = 30 } = {}) {
     this.zoom = zoom > 0 ? zoom : 1;
     this.distance = distance > 0 ? distance : 850;

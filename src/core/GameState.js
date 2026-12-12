@@ -30,11 +30,8 @@ export class GameState {
     this.onlineConnected = false;
     this.onlineLobbyActive = false;
     this.onlineLobbyTimer = 0;
-    this.adminAuthenticated = false;
     /** Última configuração da arena (para rematch) */
     this.lastArenaSettings = null;
-    /** Referência à instância do admin */
-    this.admin = null;
   }
 
   /** Retorna a sessão ativa (drill ou arena) */

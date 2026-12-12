@@ -6,26 +6,56 @@
  * que podem coletar. As classes de power-up ficam em arquivos próprios
  * (Heal.js, AttackSpeed.js, MoveSpeed.js).
  */
-import { HealPowerup } from "./Heal.js";
-import { AttackSpeedPowerup } from "./AttackSpeed.js";
-import { MoveSpeedPowerup } from "./MoveSpeed.js";
-import { RangePowerup } from "./Range.js";
-import { VampirismPowerup } from "./Vampirism.js";
-import { AttackSpeedNerfPowerup } from "./AttackSpeedNerf.js";
-import { MoveSpeedNerfPowerup } from "./MoveSpeedNerf.js";
+import { FALLBACK_POWERUP_DEFINITIONS, normalizePowerupDefinitions } from "./definitions.js";
 
-const POWERUP_CLASSES = [
-  HealPowerup,
-  AttackSpeedPowerup,
-  MoveSpeedPowerup,
-  RangePowerup,
-  VampirismPowerup,
-  AttackSpeedNerfPowerup,
-  MoveSpeedNerfPowerup,
-];
+function applyDefinition(definition, player, context = {}) {
+  const duration = definition.duration > 0 ? definition.duration : 0;
+  switch (definition.type) {
+    case "heal": {
+      const heal = Math.max(1, Math.floor((player.maxHp || 0) * definition.intensity));
+      player.hp = Math.min(player.maxHp, player.hp + heal);
+      return { type: definition.type, amount: heal };
+    }
+    case "atkSpeed":
+      player.buffAttackSpeed = definition.intensity;
+      player.buffAttackSpeedTimer = duration;
+      return { type: definition.type, duration };
+    case "movSpeed":
+      player.buffMoveSpeed = definition.intensity;
+      player.buffMoveSpeedTimer = duration;
+      return { type: definition.type, duration };
+    case "range":
+      if (player._baseAttackRange === undefined) player._baseAttackRange = player.attackRange;
+      player.attackRange = Math.floor(player._baseAttackRange * definition.intensity);
+      player.buffRangeTimer = duration;
+      return { type: definition.type, duration };
+    case "vamp":
+      player.buffVamp = definition.intensity;
+      player.buffVampTimer = duration;
+      return { type: definition.type, duration, lifesteal: definition.intensity };
+    case "atkSpeedNerf": {
+      const opponent = context.opponents?.[0];
+      if (opponent) {
+        opponent.debuffAttackSpeed = definition.intensity;
+        opponent.debuffAttackSpeedTimer = duration;
+      }
+      return { type: definition.type, duration };
+    }
+    case "movSpeedNerf": {
+      const opponent = context.opponents?.[0];
+      if (opponent) {
+        opponent.debuffMoveSpeed = definition.intensity;
+        opponent.debuffMoveSpeedTimer = duration;
+      }
+      return { type: definition.type, duration };
+    }
+    default:
+      return { type: definition.type };
+  }
+}
 
 export class PowerupManager {
-  constructor({ arena, rng, world, maxPowerups = 3, spawnInterval = { min: 12, max: 20 } } = {}) {
+  constructor({ arena, rng, world, maxPowerups = 3, spawnInterval = { min: 12, max: 20 }, definitions = null } = {}) {
     this.arena = arena;
     this.rng = rng;
     this.world = world;
@@ -33,28 +63,33 @@ export class PowerupManager {
     this.spawnInterval = spawnInterval;
     this.spawnTimer = 5;
     this.items = [];
+    this.sequence = 0;
+    // `null` = jogo offline (usa os padrões legados). Array = lista autoritativa
+    // do servidor: uma lista vazia significa que o admin desativou tudo.
+    this.definitions = definitions == null
+      ? FALLBACK_POWERUP_DEFINITIONS
+      : normalizePowerupDefinitions(definitions);
   }
 
   /** Cria um power-up aleatório em posição aleatória da arena. */
   spawn() {
-    const PowerupClass = POWERUP_CLASSES[Math.floor(this.rng.range(0, POWERUP_CLASSES.length))];
-    const type = new PowerupClass();
+    if (!this.definitions.length) return null;
     const margin = 200;
-    // NOTE: spread (...) copia apenas propriedades próprias da instância.
-    // apply/id/name/color/icon são getters estáticos da classe, não da instância,
-    // então precisam ser copiados explicitamente com bind para manter o `this`.
-    this.items.push({
-      ...type,
-      id: PowerupClass.id,
-      name: PowerupClass.name,
-      color: PowerupClass.color,
-      icon: PowerupClass.icon,
-      apply: type.apply.bind(type),
+    const definition = this.definitions[Math.floor(this.rng.range(0, this.definitions.length))];
+    const item = {
+      id: `${definition.id}-${++this.sequence}`,
+      type: definition.type,
+      name: definition.name,
+      color: definition.color,
+      icon: definition.icon,
+      apply: (unit, context) => applyDefinition(definition, unit, context),
       x: this.rng.range(margin, this.arena.w - margin),
       y: this.rng.range(margin, this.arena.h - margin),
       life: 30,
       collected: false,
-    });
+    };
+    this.items.push(item);
+    return item;
   }
 
   /**
