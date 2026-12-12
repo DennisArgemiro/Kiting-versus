@@ -1400,7 +1400,7 @@ function openDrillDetailModal(drill, level) {
       btn.type = "button";
       btn.className = "drill-detail-level-btn";
       if (record) btn.classList.add("is-done");
-      if (lv.index === level.index) btn.classList.add("is-current");
+      if (lv.index === level.index) btn.classList.add("is-selected");
       if (lv.index > store.unlockedLevel(drill.id)) btn.disabled = true;
       btn.textContent = lv.index;
       btn.title = record
@@ -1409,8 +1409,8 @@ function openDrillDetailModal(drill, level) {
       btn.addEventListener("click", () => {
         drillDetailCurrent.level = lv;
         // Atualiza visual de seleção
-        gridEl.querySelectorAll(".drill-detail-level-btn").forEach((b) => b.classList.remove("is-current"));
-        btn.classList.add("is-current");
+        gridEl.querySelectorAll(".drill-detail-level-btn").forEach((b) => b.classList.remove("is-selected"));
+        btn.classList.add("is-selected");
       });
       gridEl.appendChild(btn);
     }
