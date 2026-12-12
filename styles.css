@@ -2124,7 +2124,7 @@ select.arena-select {
   .training-card {
     background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px;
     padding: 14px; display: flex; flex-direction: column; justify-content: space-between;
-    height: 240px;
+    height: auto;
   }
   .training-card:hover { border-color: var(--accent-dim); }
   .card-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
@@ -2164,6 +2164,12 @@ select.arena-select {
   }
   .stat-item span { display: block; font-size: 10.5px; color: var(--muted-2); }
   .stat-item strong { font-size: 15px; color: var(--text); }
+
+  /* ── Treinos em lista no mobile ── */
+  .menu-body { grid-template-columns: 1fr !important; }
+  .menu-side { display: none !important; }
+  .training-grid { grid-template-columns: 1fr !important; gap: 10px !important; }
+  .training-card { height: auto !important; min-height: auto !important; }
 
   /* ── CHAMPION SELECT (ui-mobile) ── */
   .champ-select-layout {
@@ -2221,6 +2227,26 @@ select.arena-select {
     box-shadow: 0 4px 16px rgba(78,161,255,0.25);
   }
   .btn-lock-in:hover { filter: brightness(1.1); }
+
+  /* ── Drill details modal ── */
+  .drill-detail-card {
+    width: min(92vw, 460px); max-height: 88dvh; overflow-y: auto;
+  }
+  .drill-detail-desc { font-size: 13px; color: var(--muted); line-height: 1.5; margin: 10px 0; }
+  .drill-detail-meta { display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+  .drill-detail-tag {
+    font-size: 10.5px; font-weight: 700; color: var(--accent);
+    background: rgba(78,161,255,0.12); border: 1px solid rgba(78,161,255,0.3);
+    padding: 4px 8px; border-radius: 6px;
+  }
+  .drill-detail-levels-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 16px; }
+  .drill-detail-level-btn {
+    width: 100%; aspect-ratio: 1; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--panel-2); color: var(--text); font-size: 12px; font-weight: 600;
+    cursor: pointer; display: flex; align-items: center; justify-content: center;
+  }
+  .drill-detail-level-btn.is-done { background: var(--accent); color: #06121f; border-color: var(--accent); }
+  .drill-detail-level-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
   /* ── ARENA (ui-mobile) ── */
   .arena-wrapper { width: 100%; max-width: 1100px; margin: 0 auto; }
@@ -2332,3 +2358,9 @@ select.arena-select {
   #orientation-lock,
   #bloqueio-orientacao { display: none !important; }
 }
+
+/* ── Drill details modal (desktop) ── */
+.drill-detail-card {
+  width: min(92vw, 560px); max-height: 80vh; overflow-y: auto;
+}
+.drill-detail-levels-grid { grid-template-columns: repeat(6, 1fr); }

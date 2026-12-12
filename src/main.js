@@ -1345,7 +1345,7 @@ function renderDrillCard(drill) {
       // resolve novamente pelo id: os params podem ter mudado (tela de balanceamento)
       const freshDrill = app.byId.get(drill.id) || drill;
       const freshLevel = freshDrill.levels.find((lv) => Number(lv.index) === Number(level.index)) || level;
-      startDrill(freshDrill, freshLevel);
+      openDrillDetailModal(freshDrill, freshLevel);
     });
     grid.appendChild(btn);
   }
@@ -1364,13 +1364,64 @@ function renderDrillCard(drill) {
   playBtn.addEventListener("click", () => {
     const freshDrill = app.byId.get(drill.id) || drill;
     const freshLevel = freshDrill.levels.find((lv) => Number(lv.index) === Number(startIndex)) || freshDrill.levels[0];
-    if (freshLevel) startDrill(freshDrill, freshLevel);
+    if (freshLevel) openDrillDetailModal(freshDrill, freshLevel);
   });
   footer.appendChild(playBtn);
 
   card.appendChild(footer);
 
   return card;
+}
+
+// ── Drill details modal ──
+let drillDetailCurrent = { drill: null, level: null };
+
+function openDrillDetailModal(drill, level) {
+  drillDetailCurrent = { drill, level };
+
+  const modal = $("#drill-detail-modal");
+  const nameEl = $("#drill-detail-name");
+  const descEl = $("#drill-detail-desc");
+  const catEl = $("#drill-detail-category");
+  const lvlCountEl = $("#drill-detail-levels");
+  const gridEl = $("#drill-detail-levels-grid");
+
+  if (nameEl) nameEl.textContent = drill.name;
+  if (descEl) descEl.textContent = drill.description;
+  if (catEl) catEl.textContent = CATEGORY_LABEL[drill.category] || "—";
+  if (lvlCountEl) lvlCountEl.textContent = `${drill.levels.length} níveis`;
+
+  // Renderiza seletor de níveis
+  if (gridEl) {
+    gridEl.innerHTML = "";
+    for (const lv of drill.levels) {
+      const record = store.levelRecord(drill.id, lv.index);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "drill-detail-level-btn";
+      if (record) btn.classList.add("is-done");
+      if (lv.index === level.index) btn.classList.add("is-current");
+      if (lv.index > store.unlockedLevel(drill.id)) btn.disabled = true;
+      btn.textContent = lv.index;
+      btn.title = record
+        ? `Nível ${lv.index} — recorde ${record.best}`
+        : `Nível ${lv.index}${lv.index > store.unlockedLevel(drill.id) ? " (bloqueado)" : ""}`;
+      btn.addEventListener("click", () => {
+        drillDetailCurrent.level = lv;
+        // Atualiza visual de seleção
+        gridEl.querySelectorAll(".drill-detail-level-btn").forEach((b) => b.classList.remove("is-current"));
+        btn.classList.add("is-current");
+      });
+      gridEl.appendChild(btn);
+    }
+  }
+
+  modal?.classList.add("visible");
+}
+
+function closeDrillDetailModal() {
+  $("#drill-detail-modal")?.classList.remove("visible");
+  drillDetailCurrent = { drill: null, level: null };
 }
 
 function renderSideChampion() {
@@ -1853,6 +1904,21 @@ function bindGlobalEvents() {
   $("#help-close")?.addEventListener("click", () => helpModal?.classList.remove("visible"));
   helpModal?.addEventListener("click", (e) => {
     if (e.target === helpModal) helpModal.classList.remove("visible");
+  });
+
+  // ── Drill details modal ──
+  $("#drill-detail-close")?.addEventListener("click", closeDrillDetailModal);
+  $("#drill-detail-cancel")?.addEventListener("click", closeDrillDetailModal);
+  $("#drill-detail-start")?.addEventListener("click", () => {
+    const { drill, level } = drillDetailCurrent;
+    if (!drill || !level) return;
+    closeDrillDetailModal();
+    const freshDrill = app.byId.get(drill.id) || drill;
+    const freshLevel = freshDrill.levels.find((lv) => Number(lv.index) === Number(level.index)) || level;
+    startDrill(freshDrill, freshLevel);
+  });
+  $("#drill-detail-modal")?.addEventListener("click", (e) => {
+    if (e.target === $("#drill-detail-modal")) closeDrillDetailModal();
   });
 
   document.querySelectorAll("#drill-filters .chip").forEach((chip) => {
