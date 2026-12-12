@@ -675,6 +675,8 @@ async function submitPlayerAuth(create = false) {
     else await api.login(name, password);
     const openLogin = document.querySelector('#open-login');
     if (openLogin) openLogin.textContent = `Sair (${name})`;
+    const mobileOpenLogin = document.querySelector('#mobile-open-login');
+    if (mobileOpenLogin) mobileOpenLogin.textContent = `Sair (${name})`;
     const cb = pendingAuthAction;
     pendingAuthAction = null;
     document.querySelector('#player-auth-modal')?.classList.remove('visible');
@@ -1174,6 +1176,11 @@ function updateHeaderChampion() {
   const name = $("#header-champ-name");
   setChampionAvatar(init, champ);
   if (name) name.textContent = champ.name;
+  // Sincroniza também o campeão no menu lateral mobile
+  const mInit = $("#mobile-header-champ-init");
+  const mName = $("#mobile-header-champ-name");
+  if (mInit) setChampionAvatar(mInit, champ);
+  if (mName) mName.textContent = champ.name;
 }
 
 function renderChampionPreview(champ) {
@@ -1767,6 +1774,55 @@ function bindGlobalEvents() {
     tab.addEventListener("click", () => navigateTo(tab.dataset.nav));
   });
   $("#header-champ-pill")?.addEventListener("click", () => navigateTo("champions"));
+
+  // ── Mobile sidebar menu ──
+  const hamburger = $("#nav-hamburger");
+  const hamburgerClose = $("#nav-hamburger-close");
+  const sidebarOverlay = $("#mobile-sidebar-overlay");
+  const sidebar = $("#mobile-sidebar");
+
+  function toggleMobileSidebar() {
+    const open = !sidebar?.classList.contains("open");
+    if (sidebar) sidebar.classList.toggle("open", open);
+    if (sidebarOverlay) sidebarOverlay.classList.toggle("open", open);
+    if (hamburger) hamburger.setAttribute("aria-expanded", String(open));
+    document.body.style.overflow = open ? "hidden" : "";
+  }
+  hamburger?.addEventListener("click", toggleMobileSidebar);
+  hamburgerClose?.addEventListener("click", toggleMobileSidebar);
+  sidebarOverlay?.addEventListener("click", toggleMobileSidebar);
+
+  document.querySelectorAll(".mobile-nav-tab").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      navigateTo(tab.dataset.nav);
+      toggleMobileSidebar();
+    });
+  });
+
+  $("#mobile-header-champ-pill")?.addEventListener("click", () => {
+    navigateTo("champions");
+    toggleMobileSidebar();
+  });
+  $("#mobile-open-login")?.addEventListener("click", async () => {
+    toggleMobileSidebar();
+    const { api, getToken } = await import("./api.js");
+    if (getToken()) {
+      if (window.confirm("Sair da conta atual?")) {
+        await api.logout();
+        $("#open-login").textContent = "Entrar";
+        $("#mobile-open-login").textContent = "Entrar";
+        banner("Você saiu da conta.", "ok");
+      }
+      return;
+    }
+    openPlayerAuth({ message: "Entre com sua conta do servidor para jogar online." });
+  });
+  $("#mobile-open-help")?.addEventListener("click", () => {
+    toggleMobileSidebar();
+    const helpModal = $("#help-modal");
+    helpModal?.classList.add("visible");
+  });
+
   $("#side-open-champions")?.addEventListener("click", () => navigateTo("champions"));
   $("#arena-open-champions")?.addEventListener("click", () => navigateTo("champions", "arena-setup"));
   $("#champ-search")?.addEventListener("input", () => renderChampionPicker());
