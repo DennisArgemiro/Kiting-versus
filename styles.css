@@ -1609,6 +1609,37 @@ body[data-screen="admin-login"] .app-header { display: none; }
 }
 .btn-play-card:hover { background: var(--accent-dim); }
 .btn-play-card:active { transform: translateY(1px); }
+
+/* ── Training cards desktop (novas classes) ── */
+.training-card {
+  padding: 20px; border-radius: 14px; gap: 12px;
+  background: linear-gradient(180deg, rgba(24, 32, 46, 0.78), rgba(18, 23, 33, 0.96));
+  border: 1px solid var(--line);
+  transition: transform 0.15s, border-color 0.15s, box-shadow 0.15s;
+  display: flex; flex-direction: column; height: 100%;
+}
+.training-card:hover {
+  border-color: rgba(59, 130, 246, 0.55);
+  transform: translateY(-2px);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.28);
+}
+.card-top { align-items: flex-start; }
+.tag-cat { color: var(--accent); font-size: 10.5px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 5px; }
+.tag-lvl { font-size: 10px; font-weight: 800; letter-spacing: 0.08em; padding: 4px 10px; border-radius: 999px; background: rgba(59, 130, 246, 0.12); border: 1px solid rgba(59, 130, 246, 0.3); color: #93c5fd; }
+.training-subtitle { color: var(--accent); font-size: 13px; font-weight: 600; margin: -3px 0 0; }
+.training-desc { color: var(--muted); font-size: 12.5px; line-height: 1.55; }
+.levels-grid { gap: 6px; }
+.lvl-box { width: 32px; height: 30px; border-radius: 7px; }
+.lvl-box:hover:not([disabled]) { background: var(--panel-3); }
+.lvl-box.is-done { background: rgba(16, 185, 129, 0.16); border-color: rgba(16, 185, 129, 0.42); color: #6ee7b7; }
+.lvl-box.is-selected { background: var(--good); color: #06121f; border-color: var(--good); box-shadow: 0 0 12px rgba(70, 211, 154, 0.25); }
+.lvl-box[disabled] { opacity: .38; cursor: not-allowed; }
+.card-footer {
+  margin-top: auto; padding-top: 14px; border-top: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  color: var(--muted); font-size: 12.5px;
+}
+.card-footer strong { color: var(--text); font-size: 15px; }
 .side-champion img { width: 60px; height: 60px; border-radius: 12px; border: 1px solid var(--line); }
 .side-champion .name { font-size: 16px; font-weight: 800; }
 .side-champion .meta { color: var(--accent); font-size: 12px; margin-top: 2px; }
