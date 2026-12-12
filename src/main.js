@@ -1303,7 +1303,7 @@ export function renderMenu() {
 
 function renderDrillCard(drill) {
   const card = document.createElement("article");
-  card.className = "drill-card";
+  card.className = "training-card";
 
   const unlocked = store.unlockedLevel(drill.id);
   const best = Math.max(
@@ -1312,22 +1312,22 @@ function renderDrillCard(drill) {
   );
 
   card.innerHTML = `
-    <div class="drill-card-head">
+    <div class="card-top">
       <div>
-        <span class="cat">${CATEGORY_LABEL[drill.category]}</span>
+        <span class="tag-cat">${CATEGORY_LABEL[drill.category]}</span>
         <h3>${drill.name}</h3>
       </div>
-      <span class="badge ${drill.category}">${drill.levels.length} níveis</span>
+      <span class="tag-lvl">${drill.levels.length} níveis</span>
     </div>
-    <p class="drill-tagline">${drill.tagline}</p>
-    <p class="drill-desc">${drill.description}</p>
-    <div class="level-grid"></div>
+    <p class="training-subtitle">${drill.tagline}</p>
+    <p class="training-desc">${drill.description}</p>
+    <div class="levels-grid"></div>
   `;
-  const grid = card.querySelector(".level-grid");
+  const grid = card.querySelector(".levels-grid");
   for (const level of drill.levels) {
     const record = store.levelRecord(drill.id, level.index);
     const btn = document.createElement("button");
-    btn.className = "lv";
+    btn.className = "lvl-box";
     btn.type = "button";
     if (record) btn.classList.add("is-done");
     if (level.index === unlocked) btn.classList.add("is-current");
@@ -1351,7 +1351,7 @@ function renderDrillCard(drill) {
   }
 
   const footer = document.createElement("div");
-  footer.className = "drill-card-footer";
+  footer.className = "card-footer";
   const recordEl = document.createElement("span");
   recordEl.innerHTML = `Recorde <strong>${best}</strong>`;
   footer.appendChild(recordEl);

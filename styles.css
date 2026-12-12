@@ -2179,40 +2179,38 @@ select.arena-select {
   .arena-mode-switch .mode-card-btn { flex: 1 1 100%; }
 }
 
-/* ───────────────────────── Mobile layout (ui-mobile adaptation) ───────────────────────── */
-/* Aplica em telas pequenas / toque. Mantém todos os IDs e controles existentes. */
+/* ───────────────────────── Mobile layout (fiel ao ui-mobile.html) ───────────────────────── */
 
 @media (max-width: 1020px), (pointer: coarse) {
-  /* ── View shell (como ui-mobile: .view.active = display block) ── */
+  /* ── View shell ── */
   .screen.view { display: none; height: auto; min-height: 0; }
   .screen.view.is-active { display: flex; flex-direction: column; flex: 1; }
   .view-container { width: 100%; padding: 0; margin: 0; }
 
-  /* ── Header compacto mobile (50px, como ui-mobile) ── */
+  /* ── App shell como ui-mobile: header fixo + main rolável ── */
+  #app { height: 100dvh; overflow: hidden; display: flex; flex-direction: column; }
+  #app > header { flex-shrink: 0; }
+  #app > section.screen.view.is-active > .view-container {
+    flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch;
+    padding: 12px max(14px, env(safe-area-inset-left)) 14px max(14px, env(safe-area-inset-right));
+    width: 100%;
+  }
+
+  /* ── Header compacto 50px ── */
   .app-header {
     height: 50px; min-height: 50px; padding: 0 14px;
     background: var(--panel-2); border-bottom: 1px solid var(--line);
   }
-  .app-header .brand { gap: 8px; }
-  .app-header .brand-badge { width: 30px; height: 30px; font-size: 12px; }
+  .app-header .brand { gap: 8px; align-items: center; }
+  .app-header .brand-badge { width: 30px; height: 30px; font-size: 12px; border-radius: 8px; }
   .app-header .brand-title { font-size: 13px; font-weight: 700; white-space: nowrap; }
   .app-header .brand-sub { display: none; }
-  .app-header .nav-tab { display: none; } /* navegação via menu lateral */
+  .app-header .nav-tab { display: none; }
   .app-header .header-actions { gap: 6px; align-items: center; }
   .app-header .header-actions .champ-pill,
   .app-header .header-actions #open-login,
-  .app-header .header-actions #open-help { display: none; } /* no menu lateral */
+  .app-header .header-actions #open-help { display: none; }
   .nav-hamburger { display: flex; }
-
-  /* ── Conteúdo (main-like) ── */
-  #app { height: 100dvh; overflow: hidden; display: flex; flex-direction: column; }
-  #app > header { flex-shrink: 0; }
-  #app > section.screen.view.is-active > .view-container {
-    flex: 1; overflow-y: auto;
-    padding: 12px max(14px, env(safe-area-inset-left)) 14px max(14px, env(safe-area-inset-right));
-    width: 100%;
-    -webkit-overflow-scrolling: touch;
-  }
 
   /* ── TREINOS ── */
   .section-header { margin-bottom: 12px; gap: 10px; flex-wrap: wrap; }
@@ -2264,7 +2262,6 @@ select.arena-select {
   }
   .btn-play-card:hover { background: #6fb4ff; }
 
-  /* ── Progress strip ── */
   .progress-strip {
     margin-top: 12px; background: var(--panel-2); border: 1px solid var(--line);
     border-radius: 10px; padding: 10px 14px;
@@ -2430,7 +2427,7 @@ select.arena-select {
   }
 }
 
-/* Desktop: esconder bloqueio e view-specific */
+/* Desktop: esconder bloqueio */
 @media (min-width: 1021px) {
   #orientation-lock,
   #bloqueio-orientacao { display: none !important; }
