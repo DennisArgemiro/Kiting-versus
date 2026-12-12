@@ -2045,6 +2045,7 @@ select.arena-select {
 @media (max-width: 1020px) {
   /* Header idêntico ao ui-mobile: 50px, tudo visível, sem hamburger */
   .app-header {
+    flex: 0 0 50px !important;
     height: 50px !important; min-height: 50px !important; padding: 0 max(12px, env(safe-area-inset-left)) 0 max(12px, env(safe-area-inset-right)) !important;
     background: var(--panel-2); border-bottom: 1px solid var(--line);
   }
