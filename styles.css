@@ -2043,104 +2043,28 @@ select.arena-select {
 /* Admin oculto por padrão (somente para administradores) */
 #open-admin { display: none !important; }
 
-/* ───────────────────────── mobile sidebar menu ───────────────────────── */
-.nav-hamburger,
-.mobile-sidebar,
-.mobile-sidebar-overlay,
-.mobile-champ-pill,
-#mobile-header-champ-pill,
-#mobile-open-login,
-#mobile-open-help,
-#mobile-header-champ-init,
-#mobile-header-champ-name {
-  display: none;
-}
-
-.nav-hamburger {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 26px; height: 20px;
-  background: none; border: none; cursor: pointer;
-  padding: 0; z-index: 60;
-}
-.nav-hamburger span {
-  display: block; width: 100%; height: 2px; background: var(--text); border-radius: 2px;
-}
-
-.mobile-sidebar-overlay {
-  position: fixed; inset: 0; background: rgba(0,0,0,0.6);
-  z-index: 100; backdrop-filter: blur(4px); opacity: 0; pointer-events: none;
-  transition: opacity 0.25s ease;
-}
-.mobile-sidebar-overlay.open { opacity: 1; pointer-events: auto; }
-
-.mobile-sidebar {
-  position: fixed; top: 0; left: 0; bottom: 0;
-  width: min(280px, 85vw); max-width: 280px;
-  background: var(--panel); border-right: 1px solid var(--line);
-  z-index: 110; transform: translateX(-100%);
-  transition: transform 0.25s ease; display: flex; flex-direction: column;
-  overflow-y: auto; box-shadow: 8px 0 24px rgba(0,0,0,0.4);
-}
-.mobile-sidebar.open { transform: translateX(0); }
-
-.mobile-sidebar-head {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 14px 18px; border-bottom: 1px solid var(--line); flex-shrink: 0;
-}
-.mobile-sidebar-head .brand-title { margin: 0; font-size: 17px; }
-.mobile-sidebar-head .brand-sub { margin: 1px 0 0; font-size: 11.5px; color: var(--muted); }
-.nav-hamburger-close {
-  background: none; border: none; color: var(--text); font-size: 22px;
-  cursor: pointer; line-height: 1; padding: 2px;
-}
-
-.mobile-sidebar-nav {
-  display: flex; flex-direction: column; gap: 0; padding: 16px 18px; flex-shrink: 0;
-}
-.mobile-nav-tab {
-  width: 100%; text-align: left; padding: 12px 14px; border: none;
-  background: transparent; color: var(--muted); font: 600 14px var(--font);
-  border-radius: 10px; cursor: pointer; transition: background .15s, color .15s;
-}
-.mobile-nav-tab:hover { background: var(--panel-2); color: var(--text); }
-.mobile-nav-tab.is-active { background: var(--accent-dim); color: #fff; }
-
-.mobile-sidebar-actions {
-  display: flex; flex-direction: column; gap: 10px; padding: 18px; flex-shrink: 0;
-}
-.mobile-champ-pill {
-  display: flex; align-items: center; gap: 10px; padding: 10px 12px;
-  background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px;
-  color: var(--text); font: 600 14px var(--font); cursor: pointer;
-}
-.mobile-champ-pill .champ-pill-avatar {
-  width: 32px; height: 32px; border-radius: 8px; flex-shrink: 0;
-  overflow: hidden; display: grid; place-items: center;
-  font: 800 11px var(--font); color: #fff;
-  background: linear-gradient(135deg, #3b82f6, #1d4ed8);
-}
-.mobile-champ-pill .champ-pill-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
-
 @media (max-width: 1020px) {
-  /* No mobile: esconder nav e actions do header, mostrar hamburger */
-  .app-header { padding: 10px 16px; gap: 8px; }
-  .main-nav { display: none; }
-  .header-actions { gap: 6px; align-items: center; }
-  .header-actions .champ-pill,
-  .header-actions #open-login,
-  .header-actions #open-help { display: none; }
-  .nav-hamburger { display: flex; }
-
-  .mobile-sidebar,
-  .mobile-sidebar-overlay,
-  .mobile-champ-pill,
-  #mobile-header-champ-pill,
-  #mobile-open-login,
-  #mobile-open-help,
-  #mobile-header-champ-init,
-  #mobile-header-champ-name { display: initial; }
+  /* Header idêntico ao ui-mobile: 50px, tudo visível, sem hamburger */
+  .app-header {
+    height: 50px; min-height: 50px; padding: 0 max(12px, env(safe-area-inset-left)) 0 max(12px, env(safe-area-inset-right));
+    background: var(--panel-2); border-bottom: 1px solid var(--line);
+  }
+  .app-header .brand { gap: 8px; align-items: center; }
+  .app-header .brand-badge { width: 30px; height: 30px; font-size: 12px; border-radius: 8px; }
+  .app-header .brand-title { font-size: 13px; font-weight: 700; white-space: nowrap; }
+  .app-header .brand-sub { display: none; }
+  .app-header .main-nav { display: flex; height: 100%; align-items: center; overflow-x: auto; gap: 2px; }
+  .app-header .main-nav::-webkit-scrollbar { display: none; }
+  .app-header .nav-tab {
+    height: 100%; padding: 0 10px; background: transparent; border: none;
+    color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer;
+    display: flex; align-items: center; gap: 6px; white-space: nowrap;
+  }
+  .app-header .nav-tab.is-active { color: var(--text); }
+  .app-header .header-actions { gap: 6px; align-items: center; }
+  .app-header .header-actions .champ-pill { display: flex; }
+  .app-header .header-actions #open-login,
+  .app-header .header-actions #open-help { display: block; }
 }
 
 /* ── responsive redesign ── */
@@ -2149,19 +2073,6 @@ select.arena-select {
   .brand-sub { display: none; }
   .nav-tab { padding: 0 11px; font-size: 13px; }
   .header-actions .btn-sm { padding: 6px 9px; }
-}
-@media (max-width: 1020px) {
-  .app-header { height: auto; flex: 0 0 auto; flex-wrap: wrap; padding: 10px 16px; gap: 8px 14px; }
-  .main-nav { order: 3; width: 100%; height: 42px; border-top: 1px solid var(--line); overflow-x: auto; }
-  .nav-tab { height: 42px; white-space: nowrap; }
-  .page { padding: 20px 18px 32px; }
-  .menu-body { grid-template-columns: 1fr; }
-  .menu-side { position: static; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .champ-select-layout { grid-template-columns: 1fr; }
-  .champ-preview-panel { position: static; min-height: 0; }
-  .champ-grid { max-height: none; }
-  .versus-stage { grid-template-columns: 1fr; }
-  .versus-center { order: 3; }
 }
 @media (max-width: 700px) {
   .brand-title { font-size: 15px; }
@@ -2195,22 +2106,6 @@ select.arena-select {
     padding: 12px max(14px, env(safe-area-inset-left)) 14px max(14px, env(safe-area-inset-right));
     width: 100%;
   }
-
-  /* ── Header compacto 50px ── */
-  .app-header {
-    height: 50px; min-height: 50px; padding: 0 14px;
-    background: var(--panel-2); border-bottom: 1px solid var(--line);
-  }
-  .app-header .brand { gap: 8px; align-items: center; }
-  .app-header .brand-badge { width: 30px; height: 30px; font-size: 12px; border-radius: 8px; }
-  .app-header .brand-title { font-size: 13px; font-weight: 700; white-space: nowrap; }
-  .app-header .brand-sub { display: none; }
-  .app-header .nav-tab { display: none; }
-  .app-header .header-actions { gap: 6px; align-items: center; }
-  .app-header .header-actions .champ-pill,
-  .app-header .header-actions #open-login,
-  .app-header .header-actions #open-help { display: none; }
-  .nav-hamburger { display: flex; }
 
   /* ── TREINOS (ui-mobile) ── */
   .section-header { margin-bottom: 12px; gap: 10px; flex-wrap: wrap; }
@@ -2305,6 +2200,8 @@ select.arena-select {
     border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
     display: flex; flex-direction: column; justify-content: space-between; overflow-y: auto;
   }
+  /* No mobile: sem imagem grande no preview (idêntico ao ui-mobile) */
+  .champ-preview-art { display: none; }
   .preview-role { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); font-weight: 700; }
   .preview-title { font-size: 20px; font-weight: 800; margin: 1px 0 4px; }
   .preview-desc { font-size: 11.5px; color: var(--muted); line-height: 1.35; margin-bottom: 10px; }
@@ -2343,7 +2240,7 @@ select.arena-select {
   .fighter-card {
     background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px;
     padding: 12px 14px; display: flex; flex-direction: column; justify-content: space-between;
-    height: 100%;
+    height: 100%; min-width: 0;
   }
   .fighter-card.player { border-top: 3px solid var(--accent); }
   .fighter-card.enemy { border-top: 3px solid var(--bad); }
