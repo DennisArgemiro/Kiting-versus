@@ -1717,9 +1717,14 @@ body[data-screen="admin-login"] .app-header { display: none; }
 .fighter-hero { display: flex; align-items: center; gap: 14px; margin-bottom: 20px; }
 .fighter-portrait {
   width: 70px; height: 70px; flex: 0 0 70px; border-radius: 14px;
-  display: grid; place-items: center; background: var(--panel-3);
+  position: relative; background: var(--panel-3);
   border: 2px solid var(--accent); font-size: 20px; font-weight: 900;
+  overflow: hidden; display: grid; place-items: center;
 }
+.fighter-portrait img {
+  width: 100%; height: 100%; object-fit: cover; display: block;
+}
+.fighter-portrait:has(img) { font-size: 0; background: transparent; }
 .fighter-card.enemy .fighter-portrait { border-color: var(--bad); color: var(--bad); }
 .fighter-hero h3 { margin: 0; font-size: 19px; font-weight: 800; }
 .fighter-sub { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; }
@@ -2034,6 +2039,9 @@ select.arena-select {
   .auth-panel { padding: 24px 20px; }
   .auth-head { margin-bottom: 18px; }
 }
+
+/* Admin oculto por padrão (somente para administradores) */
+#open-admin { display: none !important; }
 
 /* ── responsive redesign ── */
 @media (max-width: 1180px) {

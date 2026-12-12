@@ -14,6 +14,7 @@ import { createAdmin } from "./admin.js";
 import { gameState } from "./core/GameState.js";
 import { championRegistry, preloadChampions } from "./champions/index.js";
 import { updateHud, updateCameraMode, banner } from "./ui/hud.js";
+import { getToken } from "./api.js";
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -2007,12 +2008,27 @@ function setArenaMode(mode) {
   const startBot = $("#arena-start-bot");
   const startOnline = $("#arena-start-online");
   if (startBot) startBot.style.display = isBot ? "" : "none";
-  if (startOnline) startOnline.style.display = isBot ? "none" : "";
+  if (startOnline) {
+    startOnline.style.display = isBot ? "none" : "";
+    // Se não estiver logado, desabilita o botão de fila online
+    const loggedIn = !!getToken();
+    startOnline.disabled = !loggedIn;
+    startOnline.title = loggedIn
+      ? ""
+      : "É preciso fazer login para jogar online.";
+  }
   const note = $("#arena-mode-note");
   if (note) {
     note.textContent = isBot
       ? "Partida contra bot: simulação local."
       : "Partida online: simulação autoritativa no game-server.";
+  }
+  // Mensagem de requisito de login no lado do oponente (PvP)
+  const req = $("#enemy-pvp-config")?.querySelector(".online-requirement");
+  if (req && !isBot) {
+    req.textContent = !!getToken()
+      ? "Conta logada. Pode entrar na fila online."
+      : "Faça login para jogar online.";
   }
 }
 
