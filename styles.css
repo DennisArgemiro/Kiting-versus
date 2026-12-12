@@ -1468,7 +1468,6 @@ body::before {
 /* ── top navbar ── */
 .app-header {
   flex: 0 0 68px;
-  height: 68px;
   display: flex;
   align-items: center;
   justify-content: space-between;
