@@ -1,17 +1,7 @@
 /**
  * Admin screen — Kiting Versus
- *
- * Design moderno, organizado por abas. Todas as alterações são enviadas ao
- * game-server (via REST) e aplicadas imediatamente.
- *
- * Abas:
- *   Visão Geral   - estatísticas de usuários, sessões online, health
- *   Campeões      - editar atributos, habilidades, modelo 3D de cada campeão
- *   Modos/Arena   - tempo, vida player/dummy, comportamento, placar
- *   Power-ups     - habilitar/desativar, duração, multiplicador de cada um
- *   Usuários      - lista de contas cadastradas, admin ou não
- *   Treinos       - parâmetros de cada treino (duração, inimigos, vida, etc)
- *   Config        - config global do servidor (JSON)
+ * Interface visual completa para gerenciar conteúdos do jogo.
+ * Nenhum editor JSON: tudo via formulários, selects, toggles e inputs visuais.
  */
 import { config, DEFAULTS } from "./config.js";
 import { SERVER_URL, getToken } from "./api.js";
@@ -28,10 +18,7 @@ const TABS = [
 ];
 
 let view = { tab: "overview", champion: "", drill: "" };
-let statsCache = null;
-let usersCache = [];
-let championsCache = [];
-let trainingsCache = [];
+let dirty = false;
 
 /* ───────────────────────── helpers DOM ───────────────────────── */
 const $ = (sel) => document.querySelector(sel);
@@ -150,6 +137,36 @@ function toggle({ label, hint, checked, onSet }) {
   return wrap;
 }
 
+function selectField({ label, value, options, onSet, hint }) {
+  const wrap = document.createElement("label");
+  wrap.className = "admin-field";
+
+  const head = document.createElement("span");
+  head.className = "admin-field-label";
+  head.textContent = label;
+  wrap.appendChild(head);
+
+  const sel = document.createElement("select");
+  sel.className = "admin-select";
+  for (const [val, txt] of options) {
+    const opt = document.createElement("option");
+    opt.value = val;
+    opt.textContent = txt;
+    sel.appendChild(opt);
+  }
+  sel.value = value === null || value === undefined ? "" : String(value);
+  sel.addEventListener("change", () => commit(() => onSet(sel.value === "" ? null : sel.value)));
+
+  wrap.appendChild(sel);
+  if (hint) {
+    const small = document.createElement("small");
+    small.className = "admin-field-hint";
+    small.textContent = hint;
+    wrap.appendChild(small);
+  }
+  return wrap;
+}
+
 function resetButton(label, action) {
   const btn = document.createElement("button");
   btn.type = "button";
@@ -201,6 +218,7 @@ async function apiDelete(path) {
 
 function commit(mutate) {
   mutate();
+  dirty = true;
   flash("Alterações aplicadas ✓");
 }
 
@@ -210,6 +228,7 @@ function flash(text) {
   if (!el) return;
   el.textContent = text;
   el.classList.add("show");
+  el.classList.remove("bad");
   clearTimeout(flashTimer);
   flashTimer = setTimeout(() => el.classList.remove("show"), 1800);
 }
@@ -232,7 +251,6 @@ export function createAdmin({ app, onApply }) {
     if (!bodyEl) return;
     bodyEl.innerHTML = "";
 
-    // barra de topo com abas
     const header = document.createElement("div");
     header.className = "admin-header";
     const brand = document.createElement("div");
@@ -256,13 +274,11 @@ export function createAdmin({ app, onApply }) {
     header.append(brand, nav);
     bodyEl.appendChild(header);
 
-    // flash
     const flashDiv = document.createElement("div");
     flashDiv.id = "admin-flash";
     flashDiv.className = "admin-flash";
     bodyEl.appendChild(flashDiv);
 
-    // conteúdo da aba
     const content = document.createElement("div");
     content.className = "admin-content";
 
@@ -279,95 +295,12 @@ export function createAdmin({ app, onApply }) {
     bodyEl.appendChild(content);
   }
 
-  /* ───────── Visão Geral ───────── */
-  async function renderOverview(container) {
-    const sec = section("Visão Geral do Servidor", "Estatísticas de usuários, sessões e health do game-server.");
-    container.appendChild(sec);
-
-    // cards de métricas
-    const grid = document.createElement("div");
-    grid.className = "admin-metric-grid";
-
-    const cards = [
-      { label: "Usuários Totais", key: "total", icon: "👥", color: "#4ea1ff" },
-      { label: "Jogadores", key: "players", icon: "🎮", color: "#46d39a" },
-      { label: "Administradores", key: "admins", icon: "🛡️", color: "#ffb454" },
-      { label: "Online (15 min)", key: "online", icon: "🟢", color: "#22c55e" },
-      { label: "Sessões (histórico)", key: "sessions", icon: "🕒", iconColor: "#a855f7" },
-    ];
-
-    for (const c of cards) {
-      const card = document.createElement("div");
-      card.className = "admin-metric-card";
-      card.innerHTML = `
-        <div class="metric-icon" style="background:${c.color};color:#fff">${c.icon}</div>
-        <div class="metric-body">
-          <div class="metric-label">${c.label}</div>
-          <div class="metric-value" id="metric-${c.key}">-</div>
-        </div>
-      `;
-      grid.appendChild(card);
-    }
-    sec.appendChild(grid);
-
-    // sessões recentes
-    const sessionsSec = section("Sessões Recentes", "Últimas partidas registradas no servidor.");
-    const tableWrap = document.createElement("div");
-    tableWrap.className = "admin-table-wrap";
-    const table = document.createElement("table");
-    table.className = "admin-table";
-    table.innerHTML = `
-      <thead>
-        <tr><th>Usuário</th><th>Treino</th><th>Nível</th><th>Pontuação</th><th>Data</th></tr>
-      </thead>
-      <tbody id="admin-sessions-body"></tbody>
-    `;
-    tableWrap.appendChild(table);
-    sessionsSec.appendChild(tableWrap);
-    container.appendChild(sessionsSec);
-
-    // carregar dados
-    try {
-      const stats = await apiGet("/api/users/stats");
-      for (const c of cards) {
-        const el = document.getElementById(`metric-${c.key}`);
-        if (el) el.textContent = String(stats[c.key] ?? "-");
-      }
-      statsCache = stats;
-    } catch (e) {
-      console.warn("overview stats error", e);
-      for (const c of cards) {
-        const el = document.getElementById(`metric-${c.key}`);
-        if (el) el.textContent = "—";
-      }
-    }
-
-    try {
-      const { sessions } = await apiGet("/api/sessions");
-      const body = table.querySelector("tbody");
-      body.innerHTML = "";
-      for (const s of sessions.slice(0, 20)) {
-        const tr = document.createElement("tr");
-        const date = new Date(s.ts).toLocaleString("pt-BR");
-        tr.innerHTML = `
-          <td>${escapeHtml(s.userName)}</td>
-          <td>${escapeHtml(s.trainingKey || "-")}</td>
-          <td>${s.level ?? "-"}</td>
-          <td>${s.score ?? "-"}</td>
-          <td>${date}</td>
-        `;
-        body.appendChild(tr);
-      }
-    } catch (e) {
-      console.warn("overview sessions error", e);
-    }
-  }
-
   /* ───────── Campeões ───────── */
   async function renderChampions(container) {
-    const sec = section("Campeões", "Edite atributos, habilidades e modelo 3D de cada campeão. Alterações são salvas no servidor.");
+    const sec = section("Campeões", "Edite atributos de cada campeão. Alterações são salvas no servidor.");
     container.appendChild(sec);
 
+    let championsCache;
     try {
       championsCache = await apiGet("/api/champions");
     } catch (e) {
@@ -389,11 +322,16 @@ export function createAdmin({ app, onApply }) {
     select.value = view.champion;
     select.addEventListener("change", () => { view.champion = select.value; render(); });
 
-    const badge = document.createElement("span");
-    badge.className = "badge";
-    badge.textContent = view.champion;
+    const addBtn = document.createElement("button");
+    addBtn.type = "button";
+    addBtn.className = "btn btn-primary";
+    addBtn.textContent = "➕ Novo Campeão";
+    addBtn.addEventListener("click", () => {
+      view.champion = "";
+      renderChampionEditor(content, championsCache, null);
+    });
 
-    toolbar.append(select, badge);
+    toolbar.append(select, addBtn);
     sec.appendChild(toolbar);
 
     const champ = championsCache.find(c => c.alias === view.champion) || championsCache[0];
@@ -402,117 +340,162 @@ export function createAdmin({ app, onApply }) {
       container.appendChild(empty);
       return;
     }
+    renderChampionEditor(content, championsCache, champ);
+  }
 
-    const data = champ.data || {};
+  function renderChampionEditor(container, championsCache, champ) {
+    const sec = section(
+      champ ? `Editar: ${champ.name}` : "Novo Campeão",
+      "Preencha os atributos do campeão. Valores são multiplicadores sobre o valor base do jogo."
+    );
+    container.appendChild(sec);
+
+    const data = champ ? (champ.data || {}) : {};
     const stats = data.stats || {};
 
-    const statsSec = section("Atributos do Campeão", "Valores em porcentagem: 1.00 = valor original. 1.20 = +20%. Deixe vazio para usar o padrão.");
-    const statFields = [
-      { key: "health", label: "Vida", min: -90, max: 400, step: 5, unit: "%" },
-      { key: "attackDamage", label: "Dano de Ataque", min: -90, max: 400, step: 5, unit: "%" },
-      { key: "attackRange", label: "Alcance", min: -50, max: 100, step: 5, unit: "%" },
-      { key: "movementSpeed", label: "Vel. Movimento", min: -50, max: 100, step: 5, unit: "%" },
-      { key: "projectileSpeed", label: "Vel. Projétil", min: -50, max: 100, step: 5, unit: "%" },
-      { key: "armor", label: "Armadura", min: -90, max: 400, step: 5, unit: "%" },
-      { key: "magicResistance", label: "Res. Mágica", min: -90, max: 400, step: 5, unit: "%" },
-    ];
-
-    const grid = fieldGrid(
-      ...statFields.map(f =>
-        numeric({
-          label: f.label, unit: f.unit, min: f.min, max: f.max, step: f.step,
-          value: data.overrides?.[f.key] !== undefined ? (data.overrides[f.key] - 1) * 100 : null,
-          placeholder: 0,
-          onSet: (v) => {
-            const next = { ...data, overrides: { ...(data.overrides || {}) } };
-            if (v === null) delete next.overrides[f.key];
-            else next.overrides[f.key] = 1 + v / 100;
-            saveChampion(champ.alias, next);
-          },
-        })
-      )
+    const fields = fieldGrid(
+      numeric({
+        label: "Vida ×", unit: "%", min: -90, max: 400, step: 5,
+        value: stats.health !== undefined ? (stats.health / (app.champions.find(c => c.alias === view.champion)?.stats?.health || 1) - 1) * 100 : null,
+        placeholder: 0,
+        onSet: (v) => saveChampionField(view.champion, "health", v === null ? null : 1 + v / 100),
+      }),
+      numeric({
+        label: "Dano de Ataque ×", unit: "%", min: -90, max: 400, step: 5,
+        value: stats.attackDamage !== undefined ? (stats.attackDamage / (app.champions.find(c => c.alias === view.champion)?.stats?.attackDamage || 1) - 1) * 100 : null,
+        placeholder: 0,
+        onSet: (v) => saveChampionField(view.champion, "attackDamage", v === null ? null : 1 + v / 100),
+      }),
+      numeric({
+        label: "Alcance ×", unit: "%", min: -50, max: 100, step: 5,
+        value: stats.attackRange !== undefined ? (stats.attackRange / (app.champions.find(c => c.alias === view.champion)?.stats?.attackRange || 1) - 1) * 100 : null,
+        placeholder: 0,
+        onSet: (v) => saveChampionField(view.champion, "attackRange", v === null ? null : 1 + v / 100),
+      }),
+      numeric({
+        label: "Vel. Movimento ×", unit: "%", min: -50, max: 100, step: 5,
+        value: stats.movementSpeed !== undefined ? (stats.movementSpeed / (app.champions.find(c => c.alias === view.champion)?.stats?.movementSpeed || 1) - 1) * 100 : null,
+        placeholder: 0,
+        onSet: (v) => saveChampionField(view.champion, "movementSpeed", v === null ? null : 1 + v / 100),
+      }),
+      numeric({
+        label: "Vel. Projétil ×", unit: "%", min: -50, max: 100, step: 5,
+        value: stats.projectileSpeed !== undefined ? (stats.projectileSpeed / (app.champions.find(c => c.alias === view.champion)?.stats?.projectileSpeed || 1) - 1) * 100 : null,
+        placeholder: 0,
+        onSet: (v) => saveChampionField(view.champion, "projectileSpeed", v === null ? null : 1 + v / 100),
+      }),
+      numeric({
+        label: "Armadura ×", unit: "%", min: -90, max: 400, step: 5,
+        value: stats.armor !== undefined ? (stats.armor / (app.champions.find(c => c.alias === view.champion)?.stats?.armor || 1) - 1) * 100 : null,
+        placeholder: 0,
+        onSet: (v) => saveChampionField(view.champion, "armor", v === null ? null : 1 + v / 100),
+      }),
+      numeric({
+        label: "Res. Mágica ×", unit: "%", min: -90, max: 400, step: 5,
+        value: stats.magicResistance !== undefined ? (stats.magicResistance / (app.champions.find(c => c.alias === view.champion)?.stats?.magicResistance || 1) - 1) * 100 : null,
+        placeholder: 0,
+        onSet: (v) => saveChampionField(view.champion, "magicResistance", v === null ? null : 1 + v / 100),
+      }),
     );
-    statsSec.appendChild(grid);
-    sec.appendChild(statsSec);
+    sec.appendChild(fields);
 
     const actions = document.createElement("div");
     actions.className = "admin-actions";
-    actions.append(resetButton("Restaurar Campeão ao Padrão", () => {
-      const next = { ...data, overrides: {} };
-      saveChampion(champ.alias, next);
+    actions.append(resetButton("Restaurar Padrão", () => {
+      saveChampionField(view.champion, null);
     }));
     sec.appendChild(actions);
   }
 
-  async function saveChampion(alias, data) {
+  async function saveChampionField(alias, field, value) {
     try {
+      const current = await apiGet(`/api/champions/${encodeURIComponent(alias)}`);
+      const data = { ...current.data };
+      data.stats = { ...(data.stats || {}) };
+      if (field === null) {
+        delete data.stats;
+      } else if (value === null) {
+        delete data.stats[field];
+        if (Object.keys(data.stats).length === 0) delete data.stats;
+      } else {
+        data.stats[field] = value;
+      }
       await apiPut(`/api/champions/${encodeURIComponent(alias)}`, data);
-      championsCache = championsCache.map(c => c.alias === alias ? { ...c, data } : c);
-      flash(`Campeão ${alias} salvo`);
+      flash("Campeão salvo");
       render();
     } catch (e) {
-      errFlash(`Erro ao salvar campeão: ${e.message}`);
+      errFlash(`Erro: ${e.message}`);
     }
   }
 
   /* ───────── Arena / Modos ───────── */
   async function renderArena(container) {
-    const sec = section("Arena / Modos de Jogo", "Ajustes globais do modo Arena: tempo, vida, power-ups, comportamento.");
+    const sec = section("Arena / Modos de Jogo", "Ajustes globais do modo Arena: tempo, vida, comportamento e power-ups.");
     container.appendChild(sec);
 
+    let arenaSettings;
     try {
       const { config: serverConfig } = await apiGet("/api/config");
-      const arenaSettings = serverConfig?.arenaSettings || DEFAULTS.arenaSettings || {};
-
-      const grid = fieldGrid(
-        numeric({
-          label: "Pontuação Máxima", min: 1, max: 50, step: 1,
-          value: arenaSettings.maxScore, placeholder: 10,
-          onSet: (v) => saveArena({ ...arenaSettings, maxScore: v ?? 10 }),
-        }),
-        numeric({
-          label: "Duração (segundos)", min: 30, max: 900, step: 10,
-          value: arenaSettings.duration, placeholder: 300,
-          onSet: (v) => saveArena({ ...arenaSettings, duration: v ?? 300 }),
-        }),
-        numeric({
-          label: "Vida do Player ×", min: 0.1, max: 10, step: 0.1,
-          value: arenaSettings.playerHpScale, placeholder: 1,
-          onSet: (v) => saveArena({ ...arenaSettings, playerHpScale: v ?? 1 }),
-        }),
-        numeric({
-          label: "Vida do Dummy ×", min: 0.1, max: 10, step: 0.1,
-          value: arenaSettings.enemyHpScale, placeholder: 1,
-          onSet: (v) => saveArena({ ...arenaSettings, enemyHpScale: v ?? 1 }),
-        }),
-        numeric({
-          label: "Vel. Ataque Player ×", min: 0.1, max: 5, step: 0.05,
-          value: arenaSettings.playerAtkScale, placeholder: 1,
-          onSet: (v) => saveArena({ ...arenaSettings, playerAtkScale: v ?? 1 }),
-        }),
-        toggle({
-          label: "Inimigo se Move",
-          hint: "Se desativado, o dummy fica parado (apenas atira).",
-          checked: arenaSettings.enemyMove !== false,
-          onSet: (checked) => saveArena({ ...arenaSettings, enemyMove: checked }),
-        }),
-        toggle({
-          label: "Power-ups Ativados",
-          hint: "Ativa/desativa o spawn de power-ups na arena.",
-          checked: arenaSettings.powerupsEnabled !== false,
-          onSet: (checked) => saveArena({ ...arenaSettings, powerupsEnabled: checked }),
-        }),
-      );
-      sec.appendChild(grid);
+      arenaSettings = serverConfig?.arenaSettings || DEFAULTS.arenaSettings || {};
     } catch (e) {
-      errFlash(`Erro ao carregar config da arena: ${e.message}`);
+      arenaSettings = DEFAULTS.arenaSettings || {};
+      errFlash("Não foi possível carregar config da arena. Usando padrões locais.");
     }
+
+    const grid = fieldGrid(
+      numeric({
+        label: "Pontuação Máxima", min: 1, max: 50, step: 1,
+        value: arenaSettings.maxScore, placeholder: 10,
+        onSet: (v) => saveArena({ ...arenaSettings, maxScore: v ?? 10 }),
+      }),
+      numeric({
+        label: "Duração (segundos)", min: 30, max: 900, step: 10,
+        value: arenaSettings.duration, placeholder: 300,
+        onSet: (v) => saveArena({ ...arenaSettings, duration: v ?? 300 }),
+      }),
+      numeric({
+        label: "Vida do Player ×", min: 0.1, max: 10, step: 0.1,
+        value: arenaSettings.playerHpScale, placeholder: 1,
+        onSet: (v) => saveArena({ ...arenaSettings, playerHpScale: v ?? 1 }),
+      }),
+      numeric({
+        label: "Vida do Dummy ×", min: 0.1, max: 10, step: 0.1,
+        value: arenaSettings.enemyHpScale, placeholder: 1,
+        onSet: (v) => saveArena({ ...arenaSettings, enemyHpScale: v ?? 1 }),
+      }),
+      numeric({
+        label: "Vel. Ataque Player ×", min: 0.1, max: 5, step: 0.05,
+        value: arenaSettings.playerAtkScale, placeholder: 1,
+        onSet: (v) => saveArena({ ...arenaSettings, playerAtkScale: v ?? 1 }),
+      }),
+      toggle({
+        label: "Inimigo se Move",
+        hint: "Se desativado, o dummy fica parado (apenas atira).",
+        checked: arenaSettings.enemyMove !== false,
+        onSet: (checked) => saveArena({ ...arenaSettings, enemyMove: checked }),
+      }),
+      toggle({
+        label: "Power-ups Ativados",
+        hint: "Ativa/desativa o spawn de power-ups na arena.",
+        checked: arenaSettings.powerupsEnabled !== false,
+        onSet: (checked) => saveArena({ ...arenaSettings, powerupsEnabled: checked }),
+      }),
+    );
+    sec.appendChild(grid);
+
+    const actions = document.createElement("div");
+    actions.className = "admin-actions";
+    actions.append(resetButton("Restaurar Arena Padrão", () => {
+      saveArena({ ...DEFAULTS.arenaSettings });
+    }));
+    sec.appendChild(actions);
   }
 
   async function saveArena(data) {
     try {
       await apiPut("/api/config", { arenaSettings: data });
-      flash("Config da arena salva");
+      flash("Arena salva");
+      render();
     } catch (e) {
       errFlash(`Erro ao salvar arena: ${e.message}`);
     }
@@ -523,96 +506,98 @@ export function createAdmin({ app, onApply }) {
     const sec = section("Power-ups", "Configure cada power-up individualmente: habilitar/desativar, duração e multiplicador.");
     container.appendChild(sec);
 
+    let powerups;
     try {
       const { config: serverConfig } = await apiGet("/api/config");
-      const powerups = serverConfig?.arenaSettings?.powerups || DEFAULTS.arenaSettings?.powerups || {};
-
-      const puTypes = [
-        { key: "heal", name: "Cura", icon: "❤️" },
-        { key: "atkSpeed", name: "Vel. Ataque", icon: "🏹" },
-        { key: "movSpeed", name: "Vel. Movimento", icon: "👟" },
-        { key: "vamp", name: "Vampirismo", icon: "⚔️" },
-        { key: "atkSpeedNerf", name: "Nerf Vel. Ataque", icon: "🏹↓" },
-        { key: "movSpeedNerf", name: "Nerf Vel. Mov.", icon: "👟↓" },
-      ];
-
-      const grid = document.createElement("div");
-      grid.className = "admin-pu-grid";
-
-      for (const pu of puTypes) {
-        const cfg = powerups[pu.key] || { enabled: true, multiplier: 1, duration: 30, hpPercent: 0.2, lifesteal: 0.1 };
-
-        const card = document.createElement("div");
-        card.className = "admin-pu-card";
-        card.innerHTML = `
-          <div class="pu-header">
-            <span class="pu-icon">${pu.icon}</span>
-            <div class="pu-info">
-              <div class="pu-name">${pu.name}</div>
-              <div class="pu-key">${pu.key}</div>
-            </div>
-            <label class="admin-toggle" style="margin:0">
-              <input type="checkbox" ${cfg.enabled !== false ? "checked" : ""}>
-              <span>Ativo</span>
-            </label>
-          </div>
-          <div class="pu-fields">
-            ${pu.key === "heal" ? `
-              <div class="admin-field">
-                <span class="admin-field-label">Cura (% vida máx.)</span>
-                <div class="admin-input-row"><input type="number" class="admin-input" step="0.05" min="0.05" max="1" placeholder="0.2" value="${cfg.hpPercent ?? 0.2}"></div>
-              </div>
-            ` : `
-              <div class="admin-field">
-                <span class="admin-field-label">Multiplicador</span>
-                <div class="admin-input-row"><input type="number" class="admin-input" step="0.05" min="0.1" max="5" placeholder="1" value="${cfg.multiplier ?? 1}"></div>
-              </div>
-            `}
-            <div class="admin-field">
-              <span class="admin-field-label">Duração (s)</span>
-              <div class="admin-input-row"><input type="number" class="admin-input" step="1" min="1" max="60" placeholder="30" value="${cfg.duration ?? 30}"></div>
-            </div>
-          </div>
-        `;
-
-        const toggleInput = card.querySelector('input[type="checkbox"]');
-        toggleInput.addEventListener("change", () => {
-          const next = { ...powerups, [pu.key]: { ...cfg, enabled: toggleInput.checked } };
-          savePowerups({ ...serverConfig, arenaSettings: { ...arenaSettings, powerups: next } });
-        });
-
-        const inputs = card.querySelectorAll("input[type='number']");
-        inputs.forEach((inp) => {
-          inp.addEventListener("change", () => {
-            const nextCfg = { ...cfg };
-            if (inp.placeholder.includes("Cura")) nextCfg.hpPercent = Number(inp.value) || 0;
-            else if (inp.placeholder.includes("Duração")) nextCfg.duration = Number(inp.value) || 30;
-            else nextCfg.multiplier = Number(inp.value) || 1;
-            const next = { ...powerups, [pu.key]: { ...cfg, ...nextCfg, enabled: toggleInput.checked } };
-            savePowerups({ ...serverConfig, arenaSettings: { ...arenaSettings, powerups: next } });
-          });
-        });
-
-        grid.appendChild(card);
-      }
-      sec.appendChild(grid);
-
-      const actions = document.createElement("div");
-      actions.className = "admin-actions";
-      actions.append(resetButton("Restaurar Power-ups Padrão", () => {
-        saveArena({ ...arenaSettings, powerups: { ...DEFAULTS.arenaSettings.powerups } });
-      }));
-      sec.appendChild(actions);
-
+      powerups = serverConfig?.arenaSettings?.powerups || DEFAULTS.arenaSettings?.powerups || {};
     } catch (e) {
-      errFlash(`Erro ao carregar power-ups: ${e.message}`);
+      powerups = DEFAULTS.arenaSettings?.powerups || {};
+      errFlash("Não foi possível carregar power-ups do servidor.");
     }
+
+    const puTypes = [
+      { key: "heal", name: "Cura", icon: "❤️" },
+      { key: "atkSpeed", name: "Vel. Ataque", icon: "🏹" },
+      { key: "movSpeed", name: "Vel. Movimento", icon: "👟" },
+      { key: "vamp", name: "Vampirismo", icon: "⚔️" },
+      { key: "atkSpeedNerf", name: "Nerf Vel. Ataque", icon: "🏹↓" },
+      { key: "movSpeedNerf", name: "Nerf Vel. Mov.", icon: "👟↓" },
+    ];
+
+    const grid = document.createElement("div");
+    grid.className = "admin-pu-grid";
+
+    for (const pu of puTypes) {
+      const cfg = powerups[pu.key] || { enabled: true, multiplier: 1, duration: 30, hpPercent: 0.2, lifesteal: 0.1 };
+
+      const card = document.createElement("div");
+      card.className = "admin-pu-card";
+      card.innerHTML = `
+        <div class="pu-header">
+          <span class="pu-icon">${pu.icon}</span>
+          <div class="pu-info">
+            <div class="pu-name">${pu.name}</div>
+            <div class="pu-key">${pu.key}</div>
+          </div>
+          <label class="admin-toggle" style="margin:0">
+            <input type="checkbox" ${cfg.enabled !== false ? "checked" : ""}>
+            <span>Ativo</span>
+          </label>
+        </div>
+        <div class="pu-fields">
+          ${pu.key === "heal" ? `
+            <div class="admin-field">
+              <span class="admin-field-label">Cura (% vida máx.)</span>
+              <div class="admin-input-row"><input type="number" class="admin-input" step="0.05" min="0.05" max="1" placeholder="0.2" value="${cfg.hpPercent ?? 0.2}"></div>
+            </div>
+          ` : `
+            <div class="admin-field">
+              <span class="admin-field-label">Multiplicador</span>
+              <div class="admin-input-row"><input type="number" class="admin-input" step="0.05" min="0.1" max="5" placeholder="1" value="${cfg.multiplier ?? 1}"></div>
+            </div>
+          `}
+          <div class="admin-field">
+            <span class="admin-field-label">Duração (s)</span>
+            <div class="admin-input-row"><input type="number" class="admin-input" step="1" min="1" max="60" placeholder="30" value="${cfg.duration ?? 30}"></div>
+          </div>
+        </div>
+      `;
+
+      const toggleInput = card.querySelector('input[type="checkbox"]');
+      toggleInput.addEventListener("change", () => {
+        const next = { ...powerups, [pu.key]: { ...cfg, enabled: toggleInput.checked } };
+        savePowerups({ ...{ arenaSettings: { ...arenaSettings, powerups: next } } });
+      });
+
+      const inputs = card.querySelectorAll("input[type='number']");
+      inputs.forEach((inp) => {
+        inp.addEventListener("change", () => {
+          const nextCfg = { ...cfg };
+          if (inp.placeholder.includes("Cura")) nextCfg.hpPercent = Number(inp.value) || 0;
+          else if (inp.placeholder.includes("Duração")) nextCfg.duration = Number(inp.value) || 30;
+          else nextCfg.multiplier = Number(inp.value) || 1;
+          const next = { ...powerups, [pu.key]: { ...cfg, ...nextCfg, enabled: toggleInput.checked } };
+          savePowerups({ ...{ arenaSettings: { ...arenaSettings, powerups: next } } });
+        });
+      });
+
+      grid.appendChild(card);
+    }
+    sec.appendChild(grid);
+
+    const actions = document.createElement("div");
+    actions.className = "admin-actions";
+    actions.append(resetButton("Restaurar Power-ups Padrão", () => {
+      savePowerups({ ...{ arenaSettings: { ...arenaSettings, powerups: { ...DEFAULTS.arenaSettings.powerups } } } });
+    }));
+    sec.appendChild(actions);
   }
 
   async function savePowerups(configData) {
     try {
       await apiPut("/api/config", configData);
       flash("Power-ups salvos");
+      render();
     } catch (e) {
       errFlash(`Erro ao salvar power-ups: ${e.message}`);
     }
@@ -623,17 +608,18 @@ export function createAdmin({ app, onApply }) {
     const sec = section("Usuários Cadastrados", "Lista de contas no servidor. Apenas administradores podem ver esta aba.");
     container.appendChild(sec);
 
+    let users;
     try {
-      usersCache = (await apiGet("/api/users")).users;
+      users = (await apiGet("/api/users")).users;
     } catch (e) {
       errFlash(`Erro ao carregar usuários: ${e.message}`);
-      usersCache = [];
+      users = [];
     }
 
     const grid = document.createElement("div");
     grid.className = "admin-user-grid";
 
-    for (const u of usersCache) {
+    for (const u of users) {
       const card = document.createElement("div");
       card.className = "admin-user-card";
       card.innerHTML = `
@@ -651,9 +637,9 @@ export function createAdmin({ app, onApply }) {
     const stats = document.createElement("div");
     stats.className = "admin-stats-summary";
     stats.innerHTML = `
-      <div class="stat-item"><span class="stat-label">Total</span><span class="stat-value">${usersCache.length}</span></div>
-      <div class="stat-item"><span class="stat-label">Administradores</span><span class="stat-value">${usersCache.filter(u => u.is_admin).length}</span></div>
-      <div class="stat-item"><span class="stat-label">Jogadores</span><span class="stat-value">${usersCache.filter(u => !u.is_admin).length}</span></div>
+      <div class="stat-item"><span class="stat-label">Total</span><span class="stat-value">${users.length}</span></div>
+      <div class="stat-item"><span class="stat-label">Administradores</span><span class="stat-value">${users.filter(u => u.is_admin).length}</span></div>
+      <div class="stat-item"><span class="stat-label">Jogadores</span><span class="stat-value">${users.filter(u => !u.is_admin).length}</span></div>
     `;
     sec.appendChild(stats);
   }
@@ -663,20 +649,21 @@ export function createAdmin({ app, onApply }) {
     const sec = section("Treinos", "Edite parâmetros de cada treino: duração, número de inimigos, vida, velocidade, etc.");
     container.appendChild(sec);
 
+    let trainings;
     try {
-      trainingsCache = (await apiGet("/api/trainings")).trainings;
+      trainings = (await apiGet("/api/trainings")).trainings;
     } catch (e) {
-      trainingsCache = app.drills?.map(d => ({ key: d.id, name: d.name, category: d.category, levels: d.levels })) || [];
-      errFlash("Não foi carregar treinos do servidor. Usando dados locais.");
+      trainings = app.drills?.map(d => ({ key: d.id, name: d.name, category: d.category, levels: d.levels })) || [];
+      errFlash("Não foi possível carregar treinos do servidor. Usando dados locais.");
     }
 
-    if (!view.drill && trainingsCache[0]) view.drill = trainingsCache[0].key;
+    if (!view.drill && trainings[0]) view.drill = trainings[0].key;
 
     const toolbar = document.createElement("div");
     toolbar.className = "admin-toolbar";
     const select = document.createElement("select");
     select.className = "admin-select";
-    for (const t of trainingsCache) {
+    for (const t of trainings) {
       const option = document.createElement("option");
       option.value = t.key;
       option.textContent = `${t.name} (${t.category})`;
@@ -687,7 +674,7 @@ export function createAdmin({ app, onApply }) {
     toolbar.append(select);
     sec.appendChild(toolbar);
 
-    const drill = trainingsCache.find(t => t.key === view.drill) || trainingsCache[0];
+    const drill = trainings.find(t => t.key === view.drill) || trainings[0];
     if (!drill) {
       const empty = section("Treinos", "Nenhum treino disponível.");
       container.appendChild(empty);
@@ -735,8 +722,7 @@ export function createAdmin({ app, onApply }) {
   async function saveDrill(key, data) {
     try {
       await apiPut(`/api/trainings/${encodeURIComponent(key)}`, data);
-      trainingsCache = trainingsCache.map(t => t.key === key ? { ...t, levels: [data, ...(t.levels || []).slice(1)] } : t);
-      flash(`Treino ${key} salvo`);
+      flash("Treino salvo");
       render();
     } catch (e) {
       errFlash(`Erro ao salvar treino: ${e.message}`);
@@ -745,40 +731,158 @@ export function createAdmin({ app, onApply }) {
 
   /* ───────── Config Global ───────── */
   async function renderConfig(container) {
-    const sec = section("Configuração Global do Servidor", "Edição direta do objeto de configuração salvo no servidor (JSON).");
+    const sec = section("Configuração Global", "Edite chaves de configuração do servidor. Cada chave é um par chave-valor JSON.");
     container.appendChild(sec);
 
-    const textarea = document.createElement("textarea");
-    textarea.className = "admin-config-textarea";
-    textarea.placeholder = "Carregando config...";
-    sec.appendChild(textarea);
-
+    let configData;
     try {
       const { config: cfg } = await apiGet("/api/config");
-      textarea.value = JSON.stringify(cfg, null, 2);
+      configData = cfg || {};
     } catch (e) {
-      errFlash(`Erro ao carregar config: ${e.message}`);
+      configData = {};
+      errFlash("Não foi possível carregar config do servidor.");
     }
 
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "btn btn-primary";
-    btn.textContent = "Salvar Configuração Global";
-    btn.addEventListener("click", async () => {
-      try {
-        const parsed = JSON.parse(textarea.value);
-        await apiPut("/api/config", parsed);
-        flash("Config global salva");
-      } catch (e) {
-        errFlash(`Erro: ${e.message}`);
-      }
+    const keys = Object.keys(configData).sort();
+    const grid = document.createElement("div");
+    grid.className = "admin-config-grid";
+
+    for (const key of keys) {
+      const row = document.createElement("div");
+      row.className = "admin-config-row";
+      row.innerHTML = `
+        <div class="cfg-key">${escapeHtml(key)}</div>
+        <div class="cfg-value-wrap">
+          <input type="text" class="admin-input cfg-value" value="${escapeHtml(typeof configData[key] === "object" ? JSON.stringify(configData[key]) : String(configData[key]))}" />
+        </div>
+        <button class="btn btn-ghost btn-sm" type="button" title="Excluir chave">🗑️</button>
+      `;
+      const btn = row.querySelector("button");
+      btn.addEventListener("click", () => {
+        delete configData[key];
+        saveConfig(configData);
+      });
+      const input = row.querySelector(".cfg-value");
+      input.addEventListener("change", () => {
+        try {
+          configData[key] = JSON.parse(input.value);
+        } catch {
+          configData[key] = input.value;
+        }
+        saveConfig(configData);
+      });
+      grid.appendChild(row);
+    }
+    sec.appendChild(grid);
+
+    const addRow = document.createElement("div");
+    addRow.className = "admin-config-row add-row";
+    addRow.innerHTML = `
+      <div class="cfg-key"><input type="text" class="admin-input" placeholder="nova chave" id="new-cfg-key" /></div>
+      <div class="cfg-value-wrap"><input type="text" class="admin-input cfg-value" placeholder="valor" id="new-cfg-val" /></div>
+      <button class="btn btn-primary btn-sm" type="button" id="new-cfg-add">+</button>
+    `;
+    addRow.querySelector("#new-cfg-add").addEventListener("click", () => {
+      const k = addRow.querySelector("#new-cfg-key").value.trim();
+      const v = addRow.querySelector("#new-cfg-val").value.trim();
+      if (!k) return;
+      try { configData[k] = JSON.parse(v); } catch { configData[k] = v; }
+      saveConfig(configData);
+      addRow.querySelector("#new-cfg-key").value = "";
+      addRow.querySelector("#new-cfg-val").value = "";
     });
-    sec.appendChild(btn);
+    sec.appendChild(addRow);
+  }
+
+  async function saveConfig(data) {
+    try {
+      await apiPut("/api/config", data);
+      flash("Config salva");
+      render();
+    } catch (e) {
+      errFlash(`Erro ao salvar config: ${e.message}`);
+    }
+  }
+
+  /* ───────── Visão Geral ───────── */
+  async function renderOverview(container) {
+    const sec = section("Visão Geral do Servidor", "Estatísticas de usuários, sessões e health do game-server.");
+    container.appendChild(sec);
+
+    const grid = document.createElement("div");
+    grid.className = "admin-metric-grid";
+
+    const cards = [
+      { label: "Usuários Totais", key: "total", icon: "👥", color: "#4ea1ff" },
+      { label: "Jogadores", key: "players", icon: "🎮", color: "#46d39a" },
+      { label: "Administradores", key: "admins", icon: "🛡️", color: "#ffb454" },
+      { label: "Online (15 min)", key: "online", icon: "🟢", color: "#22c55e" },
+      { label: "Sessões (histórico)", key: "sessions", icon: "🕒", color: "#a855f7" },
+    ];
+
+    for (const c of cards) {
+      const card = document.createElement("div");
+      card.className = "admin-metric-card";
+      card.innerHTML = `
+        <div class="metric-icon" style="background:${c.color};color:#fff">${c.icon}</div>
+        <div class="metric-body">
+          <div class="metric-label">${c.label}</div>
+          <div class="metric-value" id="metric-${c.key}">-</div>
+        </div>
+      `;
+      grid.appendChild(card);
+    }
+    sec.appendChild(grid);
+
+    const sessionsSec = section("Sessões Recentes", "Últimas partidas registradas no servidor.");
+    const tableWrap = document.createElement("div");
+    tableWrap.className = "admin-table-wrap";
+    const table = document.createElement("table");
+    table.className = "admin-table";
+    table.innerHTML = `
+      <thead><tr><th>Usuário</th><th>Treino</th><th>Nível</th><th>Pontuação</th><th>Data</th></tr></thead>
+      <tbody id="admin-sessions-body"></tbody>
+    `;
+    tableWrap.appendChild(table);
+    sessionsSec.appendChild(tableWrap);
+    container.appendChild(sessionsSec);
+
+    try {
+      const stats = await apiGet("/api/users/stats");
+      for (const c of cards) {
+        const el = document.getElementById(`metric-${c.key}`);
+        if (el) el.textContent = String(stats[c.key] ?? "-");
+      }
+    } catch (e) {
+      console.warn("overview stats error", e);
+      for (const c of cards) {
+        const el = document.getElementById(`metric-${c.key}`);
+        if (el) el.textContent = "—";
+      }
+    }
+
+    try {
+      const { sessions } = await apiGet("/api/sessions");
+      const body = table.querySelector("tbody");
+      body.innerHTML = "";
+      for (const s of sessions.slice(0, 20)) {
+        const tr = document.createElement("tr");
+        const date = new Date(s.ts).toLocaleString("pt-BR");
+        tr.innerHTML = `
+          <td>${escapeHtml(s.userName)}</td>
+          <td>${escapeHtml(s.trainingKey || "-")}</td>
+          <td>${s.level ?? "-"}</td>
+          <td>${s.score ?? "-"}</td>
+          <td>${date}</td>
+        `;
+        body.appendChild(tr);
+      }
+    } catch (e) {
+      console.warn("overview sessions error", e);
+    }
   }
 
   render();
   return { render };
 }
 
-/* ───────────────────────── export ───────────────────────── */
-export { TABS };
