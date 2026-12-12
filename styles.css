@@ -1166,7 +1166,7 @@ body.arena-mode .hud-score { display: none !important; }
   width: 64px; height: 64px; z-index: 12;
 }
 .portrait-frame { position: relative; width: 100%; height: 100%; border-radius: 50%; border: 3px solid #303b43; box-shadow: 0 0 0 1px #202b33, 0 10px 22px rgba(0,0,0,0.55); overflow: hidden; background: #090d12; }
-.portrait-img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 50%; }
+.portrait-img { width: 100%; height: 100%; object-fit: contain; display: block; border-radius: 50%; }
 .portrait-arc { position: absolute; inset: 0; width: 100%; height: 100%; }
 .portrait-small-icon { position: absolute; left: 2px; bottom: 2px; width: 24px; height: 24px; border-radius: 50%; background: rgba(9,13,18,0.95); border: 1.5px solid #697985; display: grid; place-items: center; }
 .portrait-small-icon svg { width: 12px; height: 12px; display: block; }
@@ -1280,7 +1280,7 @@ body.arena-mode .hud-score { display: none !important; }
   border: 2px solid var(--line); position: relative; display: flex; flex-direction: column;
   box-shadow: 0 4px 12px rgba(0,0,0,0.4);
 }
-.powerup-hud-item .icon { width: 100%; height: 60%; object-fit: cover; border-radius: 6px 6px 0 0; }
+.powerup-hud-item .icon { width: 100%; height: 60%; object-fit: contain; border-radius: 6px 6px 0 0; }
 .powerup-hud-item .cooldown-ring {
   position: absolute; inset: 0; border-radius: 6px;
   background: conic-gradient(from -90deg, var(--powerup-color) var(--progress), transparent 0);
@@ -1519,7 +1519,7 @@ body::before {
   background: linear-gradient(135deg, #3b82f6, #1d4ed8);
   overflow: hidden;
 }
-.champ-pill-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.champ-pill-avatar img { width: 100%; height: 100%; object-fit: contain; display: block; }
 
 /* ── screen/page shell ── */
 .screen { height: auto; min-height: 0; flex: 1 1 auto; }
@@ -1863,7 +1863,7 @@ select.arena-select {
   margin-bottom: 16px; display: grid; place-items: center; background: #070a10;
 }
 .auth-visual-art img {
-  width: 100%; height: 100%; object-fit: cover; display: block;
+  width: 100%; height: 100%; object-fit: contain; display: block;
 }
 .auth-visual-art-fade {
   position: absolute; inset: 0;
@@ -2018,7 +2018,7 @@ select.arena-select {
   font-weight: 800; font-size: 14px; color: var(--muted); flex-shrink: 0;
 }
 .champ-avatar img {
-  width: 100%; height: 100%; object-fit: cover; display: block;
+  width: 100%; height: 100%; object-fit: contain; display: block;
 }
 .champ-item .champ-avatar { width: 44px; height: 44px; border-radius: 8px; font-size: 12px; }
 .fighter-portrait {
@@ -2026,7 +2026,7 @@ select.arena-select {
   background: var(--panel-2); overflow: hidden; display: grid; place-items: center;
   font-weight: 800; font-size: 13px; color: var(--muted); flex-shrink: 0;
 }
-.fighter-portrait img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fighter-portrait img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .fighter-portrait[aria-label], .fighter-portrait[data-champ] { font-size: 0; }
 
 /* ───────────────────────── orientation lock (celular deitado) ───────────────────────── */
@@ -2088,7 +2088,7 @@ select.arena-select {
   .auth-visual-art img {
     width: 100%;
     height: 100%;
-    object-fit: cover;
+    object-fit: contain;
     display: block;
   }
   .auth-visual-copy {
@@ -2278,7 +2278,7 @@ select.arena-select {
     background: var(--bg); overflow: hidden; display: grid; place-items: center;
     font-weight: 800; font-size: 13px; color: var(--accent); flex-shrink: 0;
   }
-  .champ-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .champ-avatar img { width: 100%; height: 100%; object-fit: contain; display: block; }
   .champ-item.is-selected .champ-avatar { border-color: var(--accent); box-shadow: 0 0 10px rgba(78,161,255,0.25); }
   .champ-name { font-size: 10.5px; font-weight: 600; color: var(--muted); text-align: center; }
   .champ-item.is-selected .champ-name { color: #fff; }
@@ -2373,7 +2373,7 @@ select.arena-select {
     font-weight: 800; font-size: 13px; color: var(--muted); flex-shrink: 0; overflow: hidden;
     flex: 0 0 44px;
   }
-  .fighter-portrait img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .fighter-portrait img { width: 100%; height: 100%; object-fit: contain; display: block; }
   .fighter-portrait:has(img) { font-size: 0; background: transparent; }
   .fighter-card.enemy .fighter-portrait { border-color: var(--bad); color: var(--bad); }
   .field-group { margin-bottom: 8px; }
