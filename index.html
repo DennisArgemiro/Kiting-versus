@@ -615,6 +615,24 @@
     </div>
   </div>
 
+  <!-- ══════════════════════ LOADING (transição menu → gameplay) ══════════════════════ -->
+  <div class="loading-screen" id="loading-screen" role="status" aria-live="polite" hidden>
+    <div class="loading-card">
+      <div class="loading-spinner" aria-hidden="true"></div>
+      <p class="loading-title" id="loading-title">Preparando partida</p>
+      <p class="loading-status" id="loading-status">Conectando ao servidor…</p>
+      <div class="loading-bar" aria-hidden="true"></div>
+      <div class="loading-error" id="loading-error" hidden>
+        <p class="loading-error-msg" id="loading-error-msg"></p>
+        <div class="loading-actions">
+          <button id="loading-retry" class="btn btn-primary" type="button">Tentar novamente</button>
+          <button id="loading-offline" class="btn btn-ghost" type="button">Continuar offline</button>
+          <button id="loading-cancel" class="btn btn-ghost" type="button">Voltar ao menu</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
 <script src="./runtime-config.js"></script>
 <script src="./vendor/socket.io.min.js" onerror="this.onerror=null;this.src='https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.min.js'"></script>
 <script type="module" src="/src/main.js"></script>

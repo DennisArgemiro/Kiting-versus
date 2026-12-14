@@ -12,7 +12,10 @@ import { buildVersusDrill } from "./drills/versus.js";
 import { OnlineVersusDrill } from "./drills/versus-online.js";
 import { gameState } from "./core/GameState.js";
 import { championRegistry, preloadChampions } from "./champions/index.js";
+import { normalizeChampions } from "./engine/attack-timing.js";
 import { updateHud, updateCameraMode, banner } from "./ui/hud.js";
+import { showLoading, setLoadingStatus, setLoadingError, hideLoading, isLoading, waitForLoadingChoice } from "./ui/loading.js";
+import { fetchGameplayData } from "./data/gameplay.js";
 import { getToken, SERVER_URL } from "./api.js";
 
 const $ = (sel) => document.querySelector(sel);
@@ -542,7 +545,87 @@ async function submitPlayerAuth(create = false) {
   }
 }
 
-function startVersus(opts) {
+// ── Dados de gameplay ──────────────────────────────────────────────────────
+// O client é o menu: ao iniciar um modo, config/treinos/power-ups/campeões
+// são baixados do game-server e os dados derivados são reconstruídos.
+
+/** Aplica um payload de fetchGameplayData ao estado do app. */
+function applyGameplayData(payload) {
+  if (payload?.config) config.loadRemote(payload.config);
+  if (payload?.tuning) {
+    try { importOverrides(JSON.stringify(payload.tuning)); } catch {}
+  }
+  if (Array.isArray(payload?.powerups)) app.powerups = payload.powerups;
+  if (Array.isArray(payload?.champions) && payload.champions.length) {
+    app.rawChampions = payload.champions.map((c) => c?.data).filter(Boolean);
+  }
+  if (payload?.trainings?.length) {
+    app.kitingVersus = { trainings: {} };
+    for (const t of payload.trainings) app.kitingVersus.trainings[t.key] = t;
+  }
+}
+
+/** Reconstrói campeões/treinos/índices e sincroniza o gameState. */
+function rebuildChampionData() {
+  app.champions = normalizeChampions(applyChampionOverrides(structuredClone(app.rawChampions)));
+  try { preloadChampions(app.champions); } catch (err) { console.warn("[Main] preload de modelos:", err); }
+  rebuildDrills();
+  for (const champion of app.champions) {
+    if (champion?.alias) championRegistry.register(champion);
+  }
+  gameState.champions = app.champions;
+  gameState.rawChampions = app.rawChampions;
+  gameState.kitingVersus = app.kitingVersus;
+  gameState.drills = app.drills;
+  gameState.byId = app.byId;
+}
+
+/**
+ * Transição menu → gameplay: mostra a tela de loading, baixa os dados
+ * autoritativos do servidor e reconstrói o estado.
+ *
+ * Se o servidor falhar, oferece "Tentar novamente", "Continuar offline"
+ * (dados já carregados) ou "Voltar ao menu".
+ *
+ * @returns {Promise<boolean>} false quando o usuário cancelou (voltar ao menu)
+ */
+async function prepareGameplaySession(title) {
+  if (isLoading()) return true; // duplo clique já está coberto pela tela
+  showLoading({ title, status: "Conectando ao servidor…" });
+  for (;;) {
+    try {
+      const payload = await fetchGameplayData({ onStatus: setLoadingStatus });
+      applyGameplayData(payload);
+      rebuildChampionData();
+      hideLoading();
+      return true;
+    } catch (err) {
+      console.warn(`[Main] falha ao carregar dados da partida: ${err.message}`);
+      setLoadingError(
+        `${err.message}\n\nVocê pode tentar de novo, seguir com os dados já carregados (podem estar desatualizados) ou voltar ao menu.`,
+      );
+      const choice = await waitForLoadingChoice();
+      if (choice === "retry") { setLoadingStatus("Tentando de novo…"); continue; }
+      if (choice === "offline") { hideLoading(); return true; }
+      hideLoading();
+      return false;
+    }
+  }
+}
+
+/** Troca as referências de campeão/objetos pelos equivalentes recém-carregados. */
+function refreshSessionRefs(opts) {
+  const next = { ...opts };
+  const byAlias = (c) => (c?.alias ? app.champions.find((x) => x.alias === c.alias) : null);
+  if (next.champion) next.champion = byAlias(next.champion) || next.champion;
+  if (next.champion2) next.champion2 = byAlias(next.champion2) || next.champion2;
+  return next;
+}
+
+async function startVersus(opts) {
+  // Client = menu: dados autoritativos baixados do servidor antes da partida.
+  if (!(await prepareGameplaySession("Preparando arena…"))) return;
+  opts = refreshSessionRefs(opts);
   const mode = opts.mode || (opts.isBot === false ? 'online' : 'bot');
   const isBot = mode !== 'online';
   const onlineInfo = opts.online || null;
@@ -804,42 +887,13 @@ async function boot() {
   // Fallback offline: config/campeões/levels estáticos do client.
   app.rawChampions = [];
   let serverAvailable = false;
-  let remoteTrainings = null;
-  let remoteTuning = null;
+  // O boot só monta o menu. Os dados completos da gameplay (campeões, treinos,
+  // power-ups, config) são baixados de novo ao iniciar um modo — ver
+  // prepareGameplaySession().
   try {
-    const { api, available } = await import("./api.js");
-    serverAvailable = await available();
-    if (serverAvailable) {
-      // Config global primeiro: overrides de campeão/arena dependem dela.
-      try {
-        const remote = await api.config();
-        if (remote?.web) {
-          config.loadRemote(remote.web);
-          console.log("[Main] config do servidor aplicada");
-        }
-        if (remote?.tuning) remoteTuning = remote.tuning;
-      } catch (e) { console.warn("[Main] config do servidor indisponível:", e.message); }
-      try {
-        const remote = await api.champions();
-        for (const c of remote) if (c.data) app.rawChampions.push(c.data);
-        if (app.rawChampions.length) console.log(`[Main] ${app.rawChampions.length} campeões do servidor`);
-      } catch (e) { console.warn("[Main] campeões do servidor indisponíveis:", e.message); }
-      try {
-        const list = await api.trainings();
-        if (list?.length) {
-          remoteTrainings = { trainings: {} };
-          for (const t of list) remoteTrainings.trainings[t.key] = t;
-          console.log(`[Main] ${list.length} treinos do servidor`);
-        }
-      } catch (e) { console.warn("[Main] treinos do servidor indisponíveis:", e.message); }
-      try {
-        const list = await api.powerups();
-        if (Array.isArray(list)) {
-          app.powerups = list;
-          console.log(`[Main] ${list.length} power-ups do servidor`);
-        }
-      } catch (e) { console.warn("[Main] power-ups do servidor indisponíveis:", e.message); }
-    }
+    const payload = await fetchGameplayData({ tolerant: true });
+    serverAvailable = true;
+    applyGameplayData(payload);
   } catch (e) { console.warn("[Main] servidor indisponível, fallback local:", e.message); }
 
   if (!app.rawChampions.length) {
@@ -852,19 +906,8 @@ async function boot() {
       } catch (err) { console.warn(`Falha ao carregar campeão ${file}:`, err); }
     }
   }
-  app.champions = applyChampionOverrides(structuredClone(app.rawChampions));
 
-  // Pré-carrega modelos no factory (suporta ambos formatos: .js legacy ou .engine.json)
-  try {
-    const { preloadChampions } = await import("./champions/index.js");
-    preloadChampions(app.champions);
-    const { getCacheInfo } = await import("./engine/champion-factory.js");
-    console.log("[Main] Modelos pré-carregados:", getCacheInfo());
-  } catch (err) {
-    console.warn("Falha no pré-carregamento:", err);
-  }
-
-  app.kitingVersus = remoteTrainings;
+  // Treinos: vieram do servidor em applyGameplayData; sem servidor, snapshot local.
   if (!app.kitingVersus) {
     try {
       const sgResponse = await fetch("./src/data/kitingVersus-levels.json");
@@ -874,9 +917,16 @@ async function boot() {
     }
   }
 
-  // Overrides de balanceamento (aba Tuning) vêm do servidor quando existem.
-  if (remoteTuning) {
-    try { importOverrides(JSON.stringify(remoteTuning)); } catch {}
+  // Monta campeões (com overrides + normalização attackSpeed/attackPeriod),
+  // treinos, índices e gameState a partir dos dados resolvidos acima.
+  rebuildChampionData();
+
+  // Pré-carrega modelos no factory (suporta ambos formatos: .js legacy ou .engine.json)
+  try {
+    const { getCacheInfo } = await import("./engine/champion-factory.js");
+    console.log("[Main] Modelos pré-carregados:", getCacheInfo());
+  } catch (err) {
+    console.warn("Falha no pré-carregamento:", err);
   }
 
   // Define o src inicial das imagens de campeão (respeita SERVER_URL para game-server remoto)
@@ -890,18 +940,7 @@ async function boot() {
   }
 
   syncArena();
-  rebuildDrills();
   window.__trainer = app;
-
-  // Registra os campeões reais (com overrides aplicados) no ChampionRegistry.
-  for (const champion of app.champions) {
-    if (!championRegistry.has(champion.alias)) championRegistry.register(champion);
-  }
-  gameState.champions = app.champions;
-  gameState.rawChampions = app.rawChampions;
-  gameState.kitingVersus = app.kitingVersus;
-  gameState.drills = app.drills;
-  gameState.byId = app.byId;
   gameState.config = config;
 
   buildChampionSelect();
@@ -933,8 +972,7 @@ function rebuildDrills() {
 }
 
 function applyConfig() {
-  app.champions = applyChampionOverrides(structuredClone(app.rawChampions));
-  rebuildDrills();
+  rebuildChampionData();
   syncArena();
   if (app.scene) app.scene.setCameraConfig({ ...config.camera(), pitch: config.combat().cameraPitch });
   buildChampionSelect();
@@ -1337,7 +1375,17 @@ function renderProgressSummary() {
   `;
 }
 
-function startDrill(drill, level) {
+async function startDrill(drill, level) {
+  // Client = menu: dados autoritativos baixados do servidor antes do treino.
+  if (!(await prepareGameplaySession(`Preparando ${drill?.name || "treino"}…`))) return;
+  // Reconstrói treino/nível com os dados recém-carregados (o CMS pode tê-los mudado).
+  drill = (drill?.id && app.byId.get(drill.id)) || drill;
+  level = drill?.levels?.find((l) => l.index === level?.index) || drill?.levels?.[0] || level;
+  if (!drill || !level) {
+    banner("Treino indisponível.", "bad");
+    return;
+  }
+
   const champion = championByAlias(store.champion());
   const rng = makeRng((Date.now() ^ (Math.random() * 0xffffffff)) >>> 0);
 
