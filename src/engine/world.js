@@ -1,4 +1,5 @@
 import { clamp } from "../core/math.js";
+import { applyEffects } from "./effects.js";
 
 /** A simple auto-attack missile. */
 export class Projectile {
@@ -59,12 +60,65 @@ export class World {
     this.skillshots = [];
     this.projectiles = [];
     this.effects = [];
+    // Unidades invocadas e armadilhas (Fase 2 do catálogo).
+    this.summons = [];
+    this.traps = [];
     this.time = 0;
   }
 
   add(unit) {
     this.units.push(unit);
     return unit;
+  }
+
+  /** Fase 2: adiciona uma unidade invocada (pet/summon). */
+  addSummon(spec) {
+    const summon = {
+      id: `sum-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      ownerRole: spec.source?.team || "player",
+      team: spec.team || "player",
+      x: spec.x, y: spec.y,
+      radius: spec.radius || 35,
+      hp: spec.hp || 300,
+      maxHp: spec.hp || 300,
+      attackDamage: spec.attackDamage || 40,
+      attackRange: spec.attackRange || 200,
+      moveSpeed: spec.moveSpeed || 280,
+      attackPeriod: spec.attackPeriod || 1.2,
+      attackTimer: 0,
+      facing: spec.source?.facing || { x: 1, y: 0 },
+      alive: true,
+      lifeRemaining: spec.duration || 0,
+      lastDamageFrom: null,
+    };
+    this.summons.push(summon);
+    return summon;
+  }
+
+  /** Fase 2: coloca uma armadilha no ponto (x, y). */
+  addTrap(spec) {
+    const trap = {
+      id: `trap-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      ownerRole: spec.source?.team || "player",
+      team: spec.team || "player",
+      x: spec.x, y: spec.y,
+      radius: 30,
+      lifeRemaining: spec.duration || 60,
+      triggerRadius: spec.triggerRadius || 120,
+      damage: spec.damage || 80,
+      effectType: spec.effectType || "none",
+      effectDuration: spec.effectDuration || 1.5,
+      effectIntensity: spec.effectIntensity || 0.5,
+      armed: true,
+      triggered: false,
+    };
+    this.traps.push(trap);
+    return trap;
+  }
+
+  remove(unit) {
+    const idx = this.units.indexOf(unit);
+    if (idx >= 0) this.units.splice(idx, 1);
   }
 
   remove(unit) {
@@ -138,6 +192,10 @@ export class World {
     }
     this.projectiles = this.projectiles.filter((p) => p && !p.dead);
 
+    // Fase 2: atualiza unidades invocadas e armadilhas.
+    this.updateSummons(dt);
+    this.updateTraps(dt);
+
     // Check for unit deaths
     for (const unit of this.units) {
       if (!unit) continue;
@@ -161,6 +219,37 @@ export class World {
 
   onSkillshotHit(unit, shot) {
     if (!unit || !shot) return;
+    if (shot.effectsOwned) {
+      // Autoridade do editor (Fase 1): os efeitos anexados na conjuração
+      // resolvem dano/CC/buffs; o campo `damage` legado fica de fora.
+      const results = applyEffects(shot.effects, {
+        source: shot.owner,
+        target: unit,
+        aim: { x: shot.headX ?? unit.x, y: shot.headY ?? unit.y },
+        arena: this.arena,
+        world: this,
+        damage: (target, amount, type) => {
+          target.takeDamage(amount, this.time, shot.owner, type);
+          this.effect("text", target.x, target.y - target.radius, {
+            text: `-${Math.round(amount)}`,
+            color: "#ff7b86",
+            duration: 0.9,
+          });
+          try { this.onDamage?.(target, amount, shot.owner || shot); } catch {}
+        },
+      });
+      const dmg = results.find((r) => r.type === "damage");
+      if (dmg) return;
+      // Sem dano no hit: ainda assim avisa que algo aconteceu (CC/buff).
+      if (results.length) {
+        this.effect("text", unit.x, unit.y - unit.radius, {
+          text: results.map((r) => r.type.toUpperCase()).join(" "),
+          color: "#9be7ff",
+          duration: 0.9,
+        });
+      }
+      return;
+    }
     unit.takeDamage(shot.damage, this.time, shot.owner, shot.spell?.damageType || "MAGIC_DAMAGE");
     this.effect("text", unit.x, unit.y - unit.radius, {
       text: `-${Math.round(shot.damage)}`,
@@ -185,6 +274,104 @@ export class World {
       duration: 0.8,
     });
     try { this.onDamage?.(unit, proj.damage, proj.owner || proj); } catch {}
+  }
+
+  /* ─────────── Fase 2: unidades invocadas e armadilhas ─────────── */
+
+  /** Ciclo de vida dos summons: segue o dono, ataca inimigos próximos, expira por duração. */
+  updateSummons(dt) {
+    for (let i = this.summons.length - 1; i >= 0; i--) {
+      const s = this.summons[i];
+      if (!s || !s.alive) { this.summons.splice(i, 1); continue; }
+
+      // Duração expirou.
+      if (s.lifeRemaining > 0) {
+        s.lifeRemaining -= dt;
+        if (s.lifeRemaining <= 0) { s.alive = false; this.summons.splice(i, 1); continue; }
+      }
+
+      // Se o dono não existe mais, o summon some.
+      const owner = this.units.find((u) => u.team === s.team && u.alive && (u.alias || u.name));
+      if (!owner) { s.alive = false; this.summons.splice(i, 1); continue; }
+
+      // Move-se em direção ao dono se estiver longe.
+      const dToOwner = Math.hypot(owner.x - s.x, owner.y - s.y);
+      if (dToOwner > 400) {
+        const step = s.moveSpeed * dt;
+        s.x += ((owner.x - s.x) / dToOwner) * step;
+        s.y += ((owner.y - s.y) / dToOwner) * step;
+        s.facing = { x: (owner.x - s.x) / dToOwner, y: (owner.y - s.y) / dToOwner };
+      }
+
+      // Procura inimigo próximo para atacar.
+      const enemies = this.living(s.team === "player" ? "enemy" : "player");
+      let target = null;
+      let bestDist = Infinity;
+      for (const e of enemies) {
+        const d = Math.hypot(e.x - s.x, e.y - s.y);
+        if (d <= s.attackRange && d < bestDist) { target = e; bestDist = d; }
+      }
+
+      if (target) {
+        s.facing = { x: (target.x - s.x) / (bestDist || 1), y: (target.y - s.y) / (bestDist || 1) };
+        if (s.attackTimer > 0) s.attackTimer = Math.max(0, s.attackTimer - dt);
+        if (s.attackTimer <= 0 && bestDist <= s.attackRange) {
+          s.attackTimer = s.attackPeriod;
+          target.takeDamage(s.attackDamage, this.time, s, "PHYSICAL_DAMAGE");
+          this.effect("text", target.x, target.y - target.radius, {
+            text: `-${Math.round(s.attackDamage)}`, color: "#ffd27a", duration: 0.8,
+          });
+          try { this.onDamage?.(target, s.attackDamage, s); } catch {}
+        }
+      }
+    }
+  }
+
+  /** Ciclo de vida das armadilhas: expira por duração e dispara ao inimigo entrar no raio. */
+  updateTraps(dt) {
+    for (let i = this.traps.length - 1; i >= 0; i--) {
+      const t = this.traps[i];
+      if (!t || !t.armed) { this.traps.splice(i, 1); continue; }
+
+      // Duração expirou.
+      t.lifeRemaining -= dt;
+      if (t.lifeRemaining <= 0) { t.armed = false; this.traps.splice(i, 1); continue; }
+
+      // Verifica proximidade de inimigos.
+      const targets = this.living(t.team === "player" ? "enemy" : "player");
+      for (const p of targets) {
+        if (t.triggered) break;
+        const d = Math.hypot(p.x - t.x, p.y - t.y);
+        if (d <= t.triggerRadius + (p.radius || 65)) {
+          t.triggered = true;
+          t.armed = false;
+          p.takeDamage(t.damage, this.time, t, "MAGIC_DAMAGE");
+          this.effect("text", p.x, p.y - p.radius, {
+            text: `-${Math.round(t.damage)}`, color: "#ff7b86", duration: 0.9,
+          });
+          try { this.onDamage?.(p, t.damage, t); } catch {}
+
+          // Efeito adicional (stun/slow/root) aplicado via applyEffects.
+          if (t.effectType !== "none" && t.effectDuration > 0) {
+            applyEffects([{
+              type: t.effectType,
+              target: "hit",
+              enabled: true,
+              duration: t.effectDuration,
+              intensity: t.effectType === "slow" ? t.effectIntensity : undefined,
+            }], {
+              source: t,
+              target: p,
+              aim: { x: p.x, y: p.y },
+              arena: this.arena,
+              damage: (unit, amount, type) => unit.takeDamage(amount, this.time, t, type),
+            });
+          }
+          this.traps.splice(i, 1);
+          break;
+        }
+      }
+    }
   }
 
   /** Keep every unit inside the arena. */

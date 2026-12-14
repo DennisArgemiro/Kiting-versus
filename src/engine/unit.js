@@ -1,5 +1,15 @@
 import { clamp, norm } from "../core/math.js";
 import { resolveAttackPeriod, resolveAttackCast } from "./attack-timing.js";
+import {
+  initStatusFields,
+  clearStatuses,
+  tickStatuses,
+  applyEffects,
+  isAttackBlocked,
+  isMovementBlocked,
+  isCastBlocked,
+  normalizeSpell,
+} from "./effects.js";
 
 let nextId = 1;
 
@@ -65,6 +75,15 @@ export class Unit {
     this.debuffAttackSpeedTimer = 0;
     this.debuffMoveSpeed = 1;
     this.debuffMoveSpeedTimer = 0;
+    // Canalização (Fase 2 do catálogo): exige ficar parado durante o canal.
+    this.channeling = false;
+    this.channelTimer = 0;
+    this.channelInterruptible = true;
+    this.channelEffects = [];
+    // Status de efeitos de habilidade (Fase 1 do catálogo): CC, escudo,
+    // DoT e deslocamento forçado (dash/knockback).
+    initStatusFields(this);
+    this._clock = 0; // relógio próprio para DoT/feedback sem depender do world
   }
 
   get busy() {
@@ -78,7 +97,7 @@ export class Unit {
 
   /** Can this unit start an attack right now? */
   canAttack() {
-    return this.alive && this.casting <= 0 && this.attackTimer <= 0;
+    return this.alive && this.casting <= 0 && this.attackTimer <= 0 && !isAttackBlocked(this) && !this.channeling;
   }
 
   /**
@@ -113,8 +132,10 @@ export class Unit {
       this.pendingTarget = null;
       this.casting = 0;
       this.attackTimer = 0;
+      clearStatuses(this);
       return null;
     }
+    this._clock = (this._clock || 0) + dt;
     let resolved = null;
     if (this.attackTimer > 0) this.attackTimer = Math.max(0, this.attackTimer - dt);
     if (this.casting > 0) {
@@ -164,6 +185,41 @@ export class Unit {
       if (this.debuffMoveSpeedTimer === 0) this.debuffMoveSpeed = 1;
     }
     if (this.hitFlash > 0) this.hitFlash = Math.max(0, this.hitFlash - dt);
+    // Status de efeitos (Fase 1): CC, escudo, DoT, dash e deslocamento forçado.
+    // O movimento forçado é aplicado aqui (ignora o trava-movimento do windup).
+    tickStatuses(this, dt, {
+      arena: null,
+      damage: (unit, amount, type, source) =>
+        unit.takeDamage(amount, unit._clock || 0, source || this, type),
+    });
+
+    // Canalização (Fase 2): decrementa o timer; se chegar a 0, dispara os
+    // efeitos do canal. Se levar CC ou se mover (e for interrompível), cancela.
+    if (this.channeling) {
+      const moving = Math.hypot(this.x - (this._lastX ?? this.x), this.y - (this._lastY ?? this.y)) > 0.5;
+      this._lastX = this.x;
+      this._lastY = this.y;
+      if ((this.channelInterruptible && (isCastBlocked(this) || isMovementBlocked(this) || moving))) {
+        this.channeling = false;
+        this.channelTimer = 0;
+        this.channelEffects = [];
+      } else {
+        this.channelTimer = Math.max(0, this.channelTimer - dt);
+        if (this.channelTimer <= 0) {
+          this.channeling = false;
+          const ctx = {
+            source: this,
+            target: this,
+            aim: { x: this.x, y: this.y },
+            arena: null,
+            damage: (unit, amount, type, src) => unit.takeDamage(amount, this._clock || 0, src || this, type),
+            world: this.world,
+          };
+          applyEffects(this.channelEffects || [], ctx);
+          this.channelEffects = [];
+        }
+      }
+    }
     return resolved;
   }
 
@@ -172,7 +228,8 @@ export class Unit {
    * Returns true when the unit actually moved.
    */
   moveToward(tx, ty, dt, speedScale = 1) {
-    if (this.casting > 0) return false;
+    if (this.casting > 0 || this.channeling) return false;
+    if (isMovementBlocked(this)) return false; // stun/root/dash/recuo
     const d = norm(tx - this.x, ty - this.y);
     if (d.x === 0 && d.y === 0) return false;
     const speed = this.moveSpeed * speedScale * (this.buffMoveSpeed || 1) * (this.debuffMoveSpeed || 1);
@@ -185,7 +242,8 @@ export class Unit {
 
   /** Move along an arbitrary normalised direction. */
   moveDirection(dx, dy, dt, speedScale = 1) {
-    if (this.casting > 0) return false;
+    if (this.casting > 0 || this.channeling) return false;
+    if (isMovementBlocked(this)) return false; // stun/root/dash/recuo
     const d = norm(dx, dy);
     if (d.x === 0 && d.y === 0) return false;
     const step = this.moveSpeed * speedScale * (this.buffMoveSpeed || 1) * (this.debuffMoveSpeed || 1) * dt;
@@ -206,12 +264,19 @@ export class Unit {
     if (!this.alive) return this.hp;
     // Fórmula de mitigação do LoL: físico usa armor, mágico usa MR, verdadeiro não mitiga.
     const mitigate = (raw, resist) => raw * 100 / (100 + Math.max(0, resist));
-    const effective = damageType === "TRUE_DAMAGE" ? amount : mitigate(amount, damageType === "MAGIC_DAMAGE" ? (this.magicResistance ?? 0) : (this.armor ?? 0));
+    let effective = damageType === "TRUE_DAMAGE" ? amount : mitigate(amount, damageType === "MAGIC_DAMAGE" ? (this.magicResistance ?? 0) : (this.armor ?? 0));
+    // Escudo absorve o dano já mitigado (LoL-like) antes de reduzir a vida.
+    if (this.shield > 0) {
+      const absorbed = Math.min(this.shield, effective);
+      this.shield -= absorbed;
+      effective -= absorbed;
+      if (this.shield <= 0) { this.shield = 0; this.shieldTimer = 0; }
+    }
     this.hp = Math.max(0, this.hp - effective);
     this.hitFlash = 0.18;
     this.lastDamageAt = now;
     this.lastDamageFrom = source;
-    if (this.hp <= 0) this.alive = false;
+    if (this.hp <= 0) { this.alive = false; clearStatuses(this); }
     return this.hp;
   }
 
@@ -293,7 +358,11 @@ export class Champion extends Unit {
     this.skills = data.spells || [];
     this.spells = new Map();
     for (const spell of this.skills) {
-      if (spell.slot !== "P") this.spells.set(spell.slot, spell);
+      if (spell.slot !== "P") {
+        // Normaliza para o modelo modular (effects[]): registros legados ganham
+        // os efeitos que o motor antigo executava por código.
+        this.spells.set(spell.slot, normalizeSpell(spell));
+      }
     }
   }
 

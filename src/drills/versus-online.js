@@ -67,7 +67,48 @@ function unitState(unit) {
     debuffMoveSpeed: unit.debuffMoveSpeed,
     debuffMoveSpeedTimer: unit.debuffMoveSpeedTimer,
     abilityCooldowns: { ...(unit.abilityCooldowns || {}) },
+    // Status de efeitos de habilidade (Fase 1 do catálogo)
+    ...statusState(unit),
   };
+}
+
+/** Serializa CC/escudo/DoT/dash para o snapshot (espelha game-sim playerState). */
+function statusState(unit) {
+  if (!unit) return {};
+  return {
+    stunTimer: unit.stunTimer || 0,
+    rootTimer: unit.rootTimer || 0,
+    silenceTimer: unit.silenceTimer || 0,
+    disarmTimer: unit.disarmTimer || 0,
+    shield: unit.shield || 0,
+    shieldTimer: unit.shieldTimer || 0,
+    dot: unit.dot
+      ? {
+          dps: unit.dot.dps,
+          remaining: unit.dot.remaining,
+          interval: unit.dot.interval,
+          tick: unit.dot.tick,
+          damageType: unit.dot.damageType,
+        }
+      : null,
+    dashState: unit.dashState ? { ...unit.dashState } : null,
+    knockState: unit.knockState ? { ...unit.knockState } : null,
+  };
+}
+
+/** Aplica os status vindos do snapshot (ignora payloads antigos sem os campos). */
+function applyStatusState(unit, s) {
+  if (!unit || !s) return;
+  if (!("stunTimer" in s) && !("shield" in s) && !("dot" in s)) return;
+  unit.stunTimer = s.stunTimer || 0;
+  unit.rootTimer = s.rootTimer || 0;
+  unit.silenceTimer = s.silenceTimer || 0;
+  unit.disarmTimer = s.disarmTimer || 0;
+  unit.shield = s.shield || 0;
+  unit.shieldTimer = s.shieldTimer || 0;
+  unit.dot = s.dot ? { ...s.dot, source: unit.dot?.source || null } : null;
+  unit.dashState = s.dashState ? { ...s.dashState } : null;
+  unit.knockState = s.knockState ? { ...s.knockState } : null;
 }
 
 export class OnlineVersusDrill {
@@ -130,8 +171,11 @@ export class OnlineVersusDrill {
     this._lastRemoteLock = false;
     this._projPool = new Map();
     this._shotPool = new Map();
+    this._summPool = new Map();
     this._netSeq = 0;
     this.powerups = [];
+    this.summons = [];
+    this.traps = [];
 
     if (isHost) this._bindHostCombat();
   }
@@ -309,6 +353,33 @@ export class OnlineVersusDrill {
         headX: s.headX,
         headY: s.headY,
       })),
+      summons: this.world.summons.map((s) => ({
+        id: s.id,
+        ownerRole: s.ownerRole,
+        x: s.x,
+        y: s.y,
+        hp: s.hp,
+        maxHp: s.maxHp,
+        radius: s.radius,
+        facing: s.facing,
+        moveSpeed: s.moveSpeed,
+        attackRange: s.attackRange,
+        lifeRemaining: s.lifeRemaining,
+      })),
+      traps: this.world.traps.map((t) => ({
+        id: t.id,
+        ownerRole: t.ownerRole,
+        x: t.x,
+        y: t.y,
+        radius: t.radius,
+        triggerRadius: t.triggerRadius,
+        damage: t.damage,
+        effectType: t.effectType,
+        effectDuration: t.effectDuration,
+        effectIntensity: t.effectIntensity,
+        lifeRemaining: t.lifeRemaining,
+        armed: t.armed,
+      })),
     });
   }
 
@@ -371,6 +442,8 @@ export class OnlineVersusDrill {
       ? snap.skillshots.map((s) => ({ ...s, team: s.team === this.localRole ? "player" : "enemy" }))
       : [];
     this.powerups = Array.isArray(snap.powerups) ? snap.powerups : [];
+    this.summons = Array.isArray(snap.summons) ? snap.summons : [];
+    this.traps = Array.isArray(snap.traps) ? snap.traps : [];
     this._snapshotAt = performance.now();
     this._syncVisuals(0);
   }
@@ -405,7 +478,17 @@ export class OnlineVersusDrill {
     unit.debuffMoveSpeed = s.debuffMoveSpeed ?? 1;
     unit.debuffMoveSpeedTimer = s.debuffMoveSpeedTimer ?? 0;
     unit.attackRange = s.attackRange ?? unit.attackRange;
+    // Canalização (Fase 2).
+    unit.channeling = !!s.channeling;
+    unit.channelTimer = s.channelTimer ?? 0;
+    if (s.channeling) {
+      unit.channelInterruptible = s.channelInterruptible !== false;
+      unit.channelEffects = s.channelEffects || [];
+    } else {
+      unit.channelEffects = [];
+    }
     if (s.abilityCooldowns) unit.abilityCooldowns = { ...s.abilityCooldowns };
+    applyStatusState(unit, s);
 
     if (!unit.alive) {
       unit.x = s.x;
@@ -459,6 +542,7 @@ export class OnlineVersusDrill {
     unit.debuffMoveSpeedTimer = s.debuffMoveSpeedTimer ?? 0;
     unit.attackRange = s.attackRange ?? unit.attackRange;
     if (s.abilityCooldowns) unit.abilityCooldowns = { ...s.abilityCooldowns };
+    applyStatusState(unit, s);
     if (!s.alive) unit.deadChecked = true;
   }
 
@@ -622,6 +706,36 @@ export class OnlineVersusDrill {
       if (!seenShots.has(id)) this._shotPool.delete(id);
     }
     this.world.skillshots = shots;
+
+    // Fase 2: summons e armadilhas vindas do servidor.
+    const summonObjs = [];
+    const seenSummons = new Set();
+    for (const s of this.summons || []) {
+      if (!s || s.id == null) continue;
+      seenSummons.add(s.id);
+      let obj = this._summPool?.get(s.id);
+      if (!obj) {
+        obj = { id: s.id, hp: s.hp, maxHp: s.maxHp };
+        this._summPool ??= new Map();
+        this._summPool.set(s.id, obj);
+      }
+      Object.assign(obj, s);
+      obj.dead = !s.alive || s.hp <= 0;
+      summonObjs.push(obj);
+    }
+    for (const id of [...(this._summPool?.keys() || [])]) {
+      if (!seenSummons.has(id)) this._summPool.delete(id);
+    }
+    this.world.summons = summonObjs;
+
+    const trapObjs = [];
+    const seenTraps = new Set();
+    for (const t of this.traps || []) {
+      if (!t || t.id == null) continue;
+      seenTraps.add(t.id);
+      trapObjs.push({ ...t, dead: !t.armed });
+    }
+    this.world.traps = trapObjs;
   }
 
   _interpolate(dt) {

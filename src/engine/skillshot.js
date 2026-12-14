@@ -76,6 +76,13 @@ export class Skillshot {
   update(dt, targets, onHit) {
     if (this.dead) return null;
     this.elapsed += dt;
+    // Filtro de alvos do catálogo: enemies (padrão) | allies | both.
+    const affects = this.affects || "enemies";
+    const canHit = (target) => {
+      if (affects === "allies") return target.team === this.team;
+      if (affects === "both") return true;
+      return target.team !== this.team;
+    };
 
     if (this.phase === "telegraph") {
       if (this.elapsed >= this.castTime) {
@@ -95,15 +102,23 @@ export class Skillshot {
       this.travelX = this.x + this.dirX * this.traveled;
       this.travelY = this.y + this.dirY * this.traveled;
 
+      let firstHit = false;
       for (const target of targets) {
-        if (!target.alive || target.team === this.team) continue;
+        if (!target.alive || !canHit(target)) continue;
+        if (this.pierce && this._hitIds?.has(target.id)) continue; // já atingiu
         const hit = pointSegmentDistance(
           target.x, target.y,
           prevX, prevY,
           this.travelX, this.travelY,
         );
         if (hit.distance <= this.width + (target.hitRadius ?? target.radius)) {
+          if (!this.hitSomething) firstHit = true;
           this.hitSomething = true;
+          if (this.pierce) {
+            (this._hitIds ??= new Set()).add(target.id);
+            onHit(target, this);
+            continue; // perfura: segue voando
+          }
           this.dead = true;
           onHit(target, this);
           return "hit";
@@ -114,20 +129,24 @@ export class Skillshot {
         this.dead = true;
         return this.hitSomething ? "hit" : "miss";
       }
-      return null;
+      return firstHit ? "hit" : null;
     }
 
     if (this.phase === "burst") {
       this.dead = true;
+      let hitAny = false;
       for (const target of targets) {
-        if (!target.alive || target.team === this.team) continue;
+        if (!target.alive || !canHit(target)) continue;
+        if (this.pierce && this._hitIds?.has(target.id)) continue;
         if (this.hits(target)) {
           this.hitSomething = true;
+          hitAny = true;
+          if (this.pierce) (this._hitIds ??= new Set()).add(target.id);
           onHit(target, this);
-          return "hit";
+          if (!this.pierce) break;
         }
       }
-      return "miss";
+      return hitAny ? "hit" : "miss";
     }
 
     return null;
@@ -207,7 +226,8 @@ export function skillshotFromSpell(spell, caster, targetX, targetY, team, damage
       y: caster.y,
       dirX,
       dirY,
-      length: spell.length ?? spell.range ?? 600,
+      // `length` é o alcance efetivo; se não informado, usa o alcance do editor.
+      length: (spell.length ?? 0) > 0 ? spell.length : (spell.range ?? 600),
       castTime: spell.castTime ?? 0.25,
       damage,
       owner: caster,
@@ -224,7 +244,7 @@ export function skillshotFromSpell(spell, caster, targetX, targetY, team, damage
     dirY,
     // The real reach of the spell: the drill only fires when the target is
     // inside it, so the shot always covers the whole path.
-    length: spell.length ?? spell.range ?? 1000,
+    length: (spell.length ?? 0) > 0 ? spell.length : (spell.range ?? 1000),
     width: spell.width ?? 120,
     speed: (spell.speed ?? 1500) * speedScale,
     castTime: spell.castTime ?? 0.25,

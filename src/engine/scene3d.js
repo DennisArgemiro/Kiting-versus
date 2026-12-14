@@ -754,6 +754,126 @@ export class Scene3D {
     }
   }
 
+  /* ─────────── Fase 2: renderização de summons e armadilhas ─────────── */
+
+  syncSummons(world) {
+    const summons = world.summons || [];
+    const seen = new Set();
+    for (const s of summons) {
+      if (!s || !s.alive) continue;
+      const key = s.id;
+      seen.add(key);
+      let view = this.summonViews?.get(key);
+      if (!view) {
+        this.summonViews ??= new Map();
+        const isAlly = s.team === "player";
+        const ringGeo = new THREE.RingGeometry(s.radius * 0.9, s.radius * 1.1, 32);
+        const mat = new THREE.MeshBasicMaterial({
+          color: isAlly ? 0x46d39a : 0xff7b86,
+          transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false,
+        });
+        const ring = new THREE.Mesh(ringGeo, mat);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(s.x, 4, s.y);
+        this.scene.add(ring);
+
+        const coreGeo = new THREE.CircleGeometry(s.radius * 0.5, 20);
+        const coreMat = new THREE.MeshBasicMaterial({ color: isAlly ? 0x4ea1ff : 0xffd27a });
+        const core = new THREE.Mesh(coreGeo, coreMat);
+        core.rotation.x = -Math.PI / 2;
+        core.position.set(s.x, 5, s.y);
+        this.scene.add(core);
+
+        view = { ring, core };
+        this.summonViews.set(key, view);
+      }
+      view.ring.position.set(s.x, 4, s.y);
+      view.core.position.set(s.x, 5, s.y);
+      // Barra de vida simples acima do summon
+      const pct = Math.max(0, Math.min(1, s.hp / Math.max(s.maxHp, 1)));
+      if (!view.hpBar) {
+        const bgGeo = new THREE.PlaneGeometry(40, 6);
+        const bgMat = new THREE.MeshBasicMaterial({ color: 0x0b0f16, transparent: true, opacity: 0.8, depthTest: false });
+        view.hpBarBg = new THREE.Mesh(bgGeo, bgMat);
+        view.hpBarBg.position.set(s.x, 14, s.y);
+        view.hpBarBg.rotation.x = -Math.PI / 2;
+        this.scene.add(view.hpBarBg);
+
+        const fillGeo = new THREE.PlaneGeometry(36, 4);
+        const fillMat = new THREE.MeshBasicMaterial({ color: 0x46d39a, depthTest: false });
+        view.hpBarFill = new THREE.Mesh(fillGeo, fillMat);
+        view.hpBarFill.position.z = 0.01;
+        view.hpBarFill.position.set(s.x, 14, s.y);
+        view.hpBarFill.rotation.x = -Math.PI / 2;
+        this.scene.add(view.hpBarFill);
+      }
+      view.hpBarFill.scale.x = Math.max(0.001, pct);
+      view.hpBarFill.position.x = -(20) * (1 - pct);
+      view.hpBarBg.position.set(s.x, 14, s.y);
+      view.hpBarFill.position.set(s.x, 14, s.y);
+    }
+    for (const [key, view] of (this.summonViews || [])) {
+      if (!seen.has(key)) {
+        try {
+          if (view.ring) { this.scene.remove(view.ring); view.ring.geometry?.dispose(); view.ring.material?.dispose(); }
+          if (view.core) { this.scene.remove(view.core); view.core.geometry?.dispose(); view.core.material?.dispose(); }
+          if (view.hpBarBg) { this.scene.remove(view.hpBarBg); view.hpBarBg.geometry?.dispose(); view.hpBarBg.material?.dispose(); }
+          if (view.hpBarFill) { this.scene.remove(view.hpBarFill); view.hpBarFill.geometry?.dispose(); view.hpBarFill.material?.dispose(); }
+        } catch {}
+        this.summonViews.delete(key);
+      }
+    }
+  }
+
+  syncTraps(world) {
+    const traps = world.traps || [];
+    const seen = new Set();
+    for (const t of traps) {
+      if (!t || !t.armed) continue;
+      const key = t.id;
+      seen.add(key);
+      let view = this.trapViews?.get(key);
+      if (!view) {
+        this.trapViews ??= new Map();
+        // Anel de gatilho (raio de ativação).
+        const trigGeo = new THREE.RingGeometry(t.triggerRadius * 0.95, t.triggerRadius * 1.05, 32);
+        const trigMat = new THREE.MeshBasicMaterial({
+          color: 0xffb454, transparent: true, opacity: 0.25, side: THREE.DoubleSide, depthWrite: false,
+        });
+        const trigRing = new THREE.Mesh(trigGeo, trigMat);
+        trigRing.rotation.x = -Math.PI / 2;
+        trigRing.position.set(t.x, 3, t.y);
+        this.scene.add(trigRing);
+
+        // Marca da armadilha no centro.
+        const markGeo = new THREE.CircleGeometry(18, 24);
+        const markMat = new THREE.MeshBasicMaterial({ color: 0xffb454, transparent: true, opacity: 0.8 });
+        const mark = new THREE.Mesh(markGeo, markMat);
+        mark.rotation.x = -Math.PI / 2;
+        mark.position.set(t.x, 3.5, t.y);
+        this.scene.add(mark);
+
+        view = { trigRing, mark };
+        this.trapViews.set(key, view);
+      }
+      view.trigRing.position.set(t.x, 3, t.y);
+      view.mark.position.set(t.x, 3.5, t.y);
+      // Piscar conforme expira.
+      const time = this.worldTime || 0;
+      const pulse = 0.5 + Math.sin(time * 6) * 0.3;
+      view.mark.material.opacity = pulse;
+    }
+    for (const [key, view] of (this.trapViews || [])) {
+      if (!seen.has(key)) {
+        try {
+          if (view.trigRing) { this.scene.remove(view.trigRing); view.trigRing.geometry?.dispose(); view.trigRing.material?.dispose(); }
+          if (view.mark) { this.scene.remove(view.mark); view.mark.geometry?.dispose(); view.mark.material?.dispose(); }
+        } catch {}
+        this.trapViews.delete(key);
+      }
+    }
+  }
+
   /** Desenha o preview de mira estilo LoL (hover ou segurando). */
   drawAimPreview(world, opts = {}) {
     const player = opts.player;
@@ -841,6 +961,8 @@ export class Scene3D {
     this.syncProjectiles(world);
     this.syncEffects(world);
     this.syncPowerups(opts.powerups);
+    this.syncSummons(world);
+    this.syncTraps(world);
     this.setFocusTarget(opts.focusTarget);
 
     // Política de câmera resolvida pelo módulo engine/Camera.js

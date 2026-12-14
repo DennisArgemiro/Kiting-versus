@@ -942,6 +942,7 @@ async function boot() {
   syncArena();
   window.__trainer = app;
   gameState.config = config;
+  gameState.config = config;
 
   buildChampionSelect();
   renderMenu();
