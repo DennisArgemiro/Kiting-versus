@@ -10,6 +10,7 @@ import * as THREE from "../../vendor/three.module.js";
 import { Champion } from "./unit.js";
 import { buildChampionModel, animateModel } from "./model-builder.js";
 import { buildModelFromData, AnimationController } from "./champion-data.js";
+import { resolveAttackPeriod, resolveAttackCast } from "./attack-timing.js";
 import { config } from "../config.js";
 
 /**
@@ -103,6 +104,16 @@ export function createChampion(championData, overrides = {}) {
   const combat = config.combat();
   const mult = overrides.multipliers || {};
 
+  // attackPeriod deriva de attackSpeed (o valor editado no /admin do servidor)
+  // quando o registro não trouxer período; o windup nunca excede o intervalo
+  // entre ataques, senão a velocidade (e o buff do power-up) ficariam presos.
+  const basePeriod = overrides.attackPeriod ?? resolveAttackPeriod(stats);
+  const attackPeriod = basePeriod * (mult.attackSpeed || 1) / (overrides.attackSpeedScale || 1);
+  const attackCast = Math.min(
+    (overrides.attackCast ?? resolveAttackCast(stats, basePeriod)) * (mult.attackCastTime || 1),
+    attackPeriod,
+  );
+
   const champion = new Champion(championData, {
     team: overrides.team || "player",
     x: overrides.x || 0,
@@ -111,8 +122,8 @@ export function createChampion(championData, overrides = {}) {
     radius: isEngine ? (championData.model?.bounds?.radius ?? 65) : (championData.model?.radius ?? 65),
     moveSpeed: (overrides.moveSpeed ?? stats.movementSpeed ?? 325) * (mult.movementSpeed || 1),
     attackRange: (overrides.attackRange ?? stats.attackRange ?? 550) * (mult.attackRange || 1),
-    attackPeriod: (overrides.attackPeriod ?? stats.attackPeriod ?? 0.625) * (mult.attackSpeed || 1) / (overrides.attackSpeedScale || 1),
-    attackCast: (overrides.attackCast ?? stats.attackCastTime ?? 0.3) * (mult.attackCastTime || 1),
+    attackPeriod,
+    attackCast,
     attackDamage: (overrides.attackDamage ?? stats.attackDamage ?? 60) * (mult.attackDamage || 1),
     projectileSpeed: (overrides.projectileSpeed ?? stats.projectileSpeed ?? 2000) * (mult.projectileSpeed || 1),
     isMelee: overrides.isMelee ?? stats.isMelee ?? false,

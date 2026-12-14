@@ -1,4 +1,5 @@
 import { clamp, norm } from "../core/math.js";
+import { resolveAttackPeriod, resolveAttackCast } from "./attack-timing.js";
 
 let nextId = 1;
 
@@ -261,7 +262,15 @@ export class Champion extends Unit {
   constructor(data, opts = {}) {
     const stats = data.stats || {};
     const mult = opts.multipliers || {};
-    
+    // attackPeriod deriva de attackSpeed (valor editado no /admin do servidor)
+    // quando o registro vier sem período; windup nunca excede o intervalo.
+    const basePeriod = opts.attackPeriod ?? resolveAttackPeriod(stats);
+    const attackPeriod = basePeriod * (mult.attackSpeed || 1);
+    const attackCast = Math.min(
+      (opts.attackCast ?? resolveAttackCast(stats, basePeriod)) * (mult.attackCastTime || 1),
+      attackPeriod,
+    );
+
     super({
       name: data.name || data.alias || "Champion",
       team: opts.team || "player",
@@ -271,8 +280,8 @@ export class Champion extends Unit {
       radius: opts.radius ?? 65,
       moveSpeed: (opts.moveSpeed ?? stats.movementSpeed ?? 325) * (mult.movementSpeed || 1),
       attackRange: (opts.attackRange ?? stats.attackRange ?? 550) * (mult.attackRange || 1),
-      attackPeriod: (opts.attackPeriod ?? stats.attackPeriod ?? 0.625) * (mult.attackSpeed || 1),
-      attackCast: (opts.attackCast ?? stats.attackCastTime ?? 0.3) * (mult.attackCastTime || 1),
+      attackPeriod,
+      attackCast,
       attackDamage: (opts.attackDamage ?? stats.attackDamage ?? 60) * (mult.attackDamage || 1),
       projectileSpeed: (opts.projectileSpeed ?? stats.projectileSpeed ?? 2000) * (mult.projectileSpeed || 1),
       isMelee: opts.isMelee ?? stats.isMelee ?? false,

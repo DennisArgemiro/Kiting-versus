@@ -10,14 +10,10 @@ import { renderDrillScene } from "../rendering/render.js";
 import { clamp } from "../core/math.js";
 import { Carry } from "../champions/Carry.js";
 import { Ahri } from "../champions/Ahri.js";
-import { Dummy } from "../champions/Dummy.js";
 import { PowerupManager } from "../powerups/PowerupManager.js";
 
-const CHAMPION_BY_ALIAS = {
-  Carry,
-  Ahri,
-  Dummy,
-};
+const FALLBACK_P1 = Carry;
+const FALLBACK_P2 = Ahri;
 
 function pickBot(champions, botAlias, rng) {
   if (!champions || champions.length === 0) {
@@ -43,14 +39,16 @@ export class VersusDrill {
     this.powerupsEnabled = powerupsEnabled;
     this.abilitiesEnabled = abilitiesEnabled;
 
-    // Player 1 (human) - use makePlayer for proper HUD properties
-    const p1Data = CHAMPION_BY_ALIAS[champion?.alias] || Carry;
+    // Player 1 (human) - use makePlayer for proper HUD properties.
+    // Os dados vêm do servidor (edições do /admin valem na arena); os arquivos
+    // locais só entram como fallback quando a chamada não recebe dados.
+    const p1Data = champion || FALLBACK_P1;
     this.player = makePlayer(p1Data, ARENA.w * 0.25, ARENA.h / 2, 1);
     this.player.isPlayer = true;
     this.world.add(this.player);
 
     // Player 2 (bot) - use makePlayer for proper HUD properties
-    const p2Data = CHAMPION_BY_ALIAS[champion2?.alias] || Ahri;
+    const p2Data = champion2 || FALLBACK_P2;
     this.player2 = makePlayer(p2Data, ARENA.w * 0.75, ARENA.h / 2, 1);
     this.player2.team = "enemy";
     this.player2.isPlayer = false;
